@@ -1,3 +1,15 @@
+/*
+ * Copyright 2021-2026 Open Text.
+ *
+ * The only warranties for products and services of Open Text
+ * and its affiliates and licensors ("Open Text") are as may
+ * be set forth in the express warranty statements accompanying
+ * such products and services. Nothing herein should be construed
+ * as constituting an additional warranty. Open Text shall not be
+ * liable for technical or editorial errors or omissions contained
+ * herein. The information contained herein is subject to change
+ * without notice.
+ */
 package com.fortify.cli.aviator.token.cli.cmd;
 
 import org.slf4j.Logger;
@@ -13,7 +25,6 @@ import com.fortify.cli.aviator._common.output.cli.cmd.AbstractAviatorAdminSessio
 import com.fortify.cli.aviator._common.session.user.cli.mixin.AviatorUserTokenResolverMixin;
 import com.fortify.cli.aviator._common.util.AviatorSignatureUtils;
 import com.fortify.cli.aviator.grpc.AviatorGrpcClient;
-import com.fortify.cli.aviator.grpc.AviatorGrpcClientHelper;
 import com.fortify.cli.common.output.cli.mixin.OutputHelperMixins;
 import com.fortify.grpc.token.DeleteTokenResponse;
 
@@ -33,7 +44,7 @@ public class AviatorTokenDeleteCommand extends AbstractAviatorAdminSessionOutput
     protected JsonNode getJsonNode(AviatorAdminConfigDescriptor configDescriptor) throws AviatorSimpleException, AviatorTechnicalException {
         String tokenToDelete = tokenResolver.getToken();
 
-        try (AviatorGrpcClient client = AviatorGrpcClientHelper.createClient(configDescriptor.getAviatorUrl())) {
+        try (AviatorGrpcClient client = createGrpcClient(configDescriptor)) {
             String[] messageAndSignature = createMessageAndSignature(configDescriptor, tokenToDelete);
             DeleteTokenResponse response = deleteToken(client, configDescriptor, messageAndSignature, tokenToDelete);
             return processDeleteResponse(response, tokenToDelete);
@@ -60,7 +71,7 @@ public class AviatorTokenDeleteCommand extends AbstractAviatorAdminSessionOutput
         ObjectMapper objectMapper = new ObjectMapper();
         ObjectNode deleteTokenNode = objectMapper.createObjectNode();
         deleteTokenNode.put("message", "Token deleted successfully");
-        LOG.info("Token '{}' deleted successfully for email: {}", tokenToDelete, email);
+        LOG.info("Token deleted successfully for email: {}", email);
         return deleteTokenNode;
     }
 

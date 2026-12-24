@@ -1,5 +1,5 @@
-/*******************************************************************************
- * Copyright 2021, 2023 Open Text.
+/*
+ * Copyright 2021-2026 Open Text.
  *
  * The only warranties for products and services of Open Text
  * and its affiliates and licensors ("Open Text") are as may
@@ -9,12 +9,11 @@
  * liable for technical or editorial errors or omissions contained
  * herein. The information contained herein is subject to change
  * without notice.
- *******************************************************************************/
+ */
 package com.fortify.cli.fod.access_control.helper;
 
 import java.util.ArrayList;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -22,7 +21,7 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fortify.cli.common.exception.FcliSimpleException;
 import com.fortify.cli.common.json.JsonHelper;
-import com.fortify.cli.common.output.transform.fields.RenameFieldsTransformer;
+import com.fortify.cli.common.json.transform.fields.RenameFieldsTransformer;
 import com.fortify.cli.fod._common.rest.FoDUrls;
 import com.fortify.cli.fod._common.rest.helper.FoDDataHelper;
 import com.fortify.cli.fod._common.util.FoDEnums;
@@ -35,6 +34,8 @@ import com.fortify.cli.fod.rest.lookup.helper.FoDLookupType;
 import kong.unirest.GetRequest;
 import kong.unirest.UnirestInstance;
 import lombok.Getter;
+import lombok.SneakyThrows;
+
 
 // TODO Methods are relatively long, consider splitting if possible
 public class FoDUserHelper {
@@ -96,8 +97,8 @@ public class FoDUserHelper {
         return descriptor;
     }
 
-    public static final FoDUserDescriptor updateUser(UnirestInstance unirest, Integer userId,
-                                                     FoDUserUpdateRequest userUpdateRequest) {
+    public static final FoDUserDescriptor updateUser(UnirestInstance unirest, Long userId,
+                                                    FoDUserUpdateRequest userUpdateRequest) {
         ObjectNode body = objectMapper.valueToTree(userUpdateRequest);
         FoDUserDescriptor userDescriptor = getUserDescriptor(unirest, String.valueOf(userId), true);
         unirest.put(FoDUrls.USER)
@@ -135,12 +136,12 @@ public class FoDUserHelper {
     }
 
     public static final FoDUserDescriptor updateUserApplicationAccess(UnirestInstance unirest, String userNameOrId, String appNameOrId,
-                                                                      FoDEnums.UserApplicationAccessAction action) {
+                                                                    FoDEnums.UserApplicationAccessAction action) {
         FoDUserDescriptor userDescriptor = FoDUserHelper.getUserDescriptor(unirest, userNameOrId, true);
         FoDAppDescriptor appDescriptor = FoDAppHelper.getAppDescriptor(unirest, appNameOrId, true);
         if (action.equals(FoDEnums.UserApplicationAccessAction.Add)) {
             FoDUserAppAccessRequest appAccessRequest = FoDUserAppAccessRequest.builder()
-                    .applicationId(Integer.valueOf(appDescriptor.getApplicationId())).build();
+                    .applicationId(Long.valueOf(appDescriptor.getApplicationId())).build();
             ObjectNode body = objectMapper.valueToTree(appAccessRequest);
             unirest.post(FoDUrls.USER_APPLICATION_ACCESS).routeParam("userId", String.valueOf(userDescriptor.getUserId()))
                     .body(body).asString().getBody();
@@ -155,19 +156,9 @@ public class FoDUserHelper {
         return userDescriptor;
     }
 
-    public static Integer getRoleId(UnirestInstance unirest, String roleNameOrId) {
-        int roleId = 0;
-        try {
-            roleId = Integer.parseInt(roleNameOrId);
-        } catch (NumberFormatException nfe) {
-            try {
-                FoDLookupDescriptor lookupDescriptor = FoDLookupHelper.getDescriptor(unirest, FoDLookupType.Roles, roleNameOrId, true);
-                roleId = Integer.valueOf(lookupDescriptor.getValue());
-            } catch (JsonProcessingException e) {
-                throw new FcliSimpleException("Unable to find role with name: " + roleNameOrId);
-            }
-        }
-        return roleId;
+    @SneakyThrows
+    public static FoDLookupDescriptor getRoleDescriptor(UnirestInstance unirest, String roleNameOrId) {
+        return FoDLookupHelper.getDescriptor(unirest, FoDLookupType.Roles, roleNameOrId, true);
     }
 
     public static JsonNode getUsersNode(UnirestInstance unirest, ArrayList<String> users) {

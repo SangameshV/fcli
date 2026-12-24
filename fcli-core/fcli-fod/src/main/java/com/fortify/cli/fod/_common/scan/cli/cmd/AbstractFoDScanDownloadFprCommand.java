@@ -1,5 +1,5 @@
-/*******************************************************************************
- * Copyright 2021, 2023 Open Text.
+/*
+ * Copyright 2021-2026 Open Text.
  *
  * The only warranties for products and services of Open Text
  * and its affiliates and licensors ("Open Text") are as may
@@ -9,9 +9,10 @@
  * liable for technical or editorial errors or omissions contained
  * herein. The information contained herein is subject to change
  * without notice.
- *******************************************************************************/
+ */
 package com.fortify.cli.fod._common.scan.cli.cmd;
 
+import com.fortify.cli.common.rest.unirest.HttpHeader;
 import com.fortify.cli.fod._common.scan.helper.FoDScanDescriptor;
 
 import kong.unirest.GetRequest;
@@ -22,7 +23,8 @@ public abstract class AbstractFoDScanDownloadFprCommand extends AbstractFoDScanD
     protected GetRequest getDownloadRequest(UnirestInstance unirest, FoDScanDescriptor scanDescriptor) {
         return unirest.get("/api/v3/scans/{scanId}/fpr")
                 .routeParam("scanId", scanDescriptor.getScanId())
-                .accept("application/octet-stream")
+                // Use headerReplace to replace rather than add the Accept header (avoid duplicates with defaults)
+                .headerReplace(HttpHeader.ACCEPT, "application/octet-stream")
                 .queryString("scanType", scanDescriptor.getScanType());
     }
 }

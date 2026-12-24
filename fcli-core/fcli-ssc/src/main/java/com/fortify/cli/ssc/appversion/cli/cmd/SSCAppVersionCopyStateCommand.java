@@ -1,15 +1,15 @@
-/*******************************************************************************
- * Copyright 2021, 2023 Open Text.
+/*
+ * Copyright 2021-2026 Open Text.
  *
- * The only warranties for products and services of Open Text 
- * and its affiliates and licensors ("Open Text") are as may 
- * be set forth in the express warranty statements accompanying 
- * such products and services. Nothing herein should be construed 
- * as constituting an additional warranty. Open Text shall not be 
- * liable for technical or editorial errors or omissions contained 
- * herein. The information contained herein is subject to change 
+ * The only warranties for products and services of Open Text
+ * and its affiliates and licensors ("Open Text") are as may
+ * be set forth in the express warranty statements accompanying
+ * such products and services. Nothing herein should be construed
+ * as constituting an additional warranty. Open Text shall not be
+ * liable for technical or editorial errors or omissions contained
+ * herein. The information contained herein is subject to change
  * without notice.
- *******************************************************************************/
+ */
 package com.fortify.cli.ssc.appversion.cli.cmd;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -83,8 +83,8 @@ public class SSCAppVersionCopyStateCommand extends AbstractSSCJsonNodeOutputComm
 
     private static final JsonNode copyState(UnirestInstance unirest, SSCAppVersionDescriptor fromAppVersionDescriptor, SSCAppVersionDescriptor toAppVersionDescriptor) {
         ObjectNode copyStateOptions =  JsonHelper.getObjectMapper().createObjectNode();
-        copyStateOptions.put("previousProjectVersionId", fromAppVersionDescriptor.getIntVersionId());
-        copyStateOptions.put("projectVersionId", toAppVersionDescriptor.getIntVersionId());
+        copyStateOptions.put("previousProjectVersionId", fromAppVersionDescriptor.getLongVersionId());
+        copyStateOptions.put("projectVersionId", toAppVersionDescriptor.getLongVersionId());
 
         ObjectNode body = JsonHelper.getObjectMapper().createObjectNode();
         body    .put("type", "copy_current_state")

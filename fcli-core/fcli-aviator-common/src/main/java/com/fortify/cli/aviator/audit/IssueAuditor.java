@@ -1,46 +1,66 @@
+/*
+ * Copyright 2021-2026 Open Text.
+ *
+ * The only warranties for products and services of Open Text
+ * and its affiliates and licensors ("Open Text") are as may
+ * be set forth in the express warranty statements accompanying
+ * such products and services. Nothing herein should be construed
+ * as constituting an additional warranty. Open Text shall not be
+ * liable for technical or editorial errors or omissions contained
+ * herein. The information contained herein is subject to change
+ * without notice.
+ */
 package com.fortify.cli.aviator.audit;
 
 import static com.fortify.cli.aviator.util.Constants.DEFAULT_PING_INTERVAL_SECONDS;
 
+import java.io.File;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
-import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
+import java.util.Objects;
 import java.util.Set;
-import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentLinkedDeque;
 import java.util.concurrent.ExecutionException;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import com.fortify.cli.aviator._common.config.AviatorConfigManager;
+import com.fortify.cli.aviator._common.exception.AviatorQuotaFilterException;
 import com.fortify.cli.aviator._common.exception.AviatorSimpleException;
+import com.fortify.cli.aviator._common.exception.AviatorStreamTimeoutException;
 import com.fortify.cli.aviator._common.exception.AviatorTechnicalException;
-import com.fortify.cli.aviator.config.IAviatorLogger;
+import com.fortify.cli.aviator.audit.model.AuditFprOptions;
 import com.fortify.cli.aviator.audit.model.AuditOutcome;
 import com.fortify.cli.aviator.audit.model.AuditResponse;
 import com.fortify.cli.aviator.audit.model.UserPrompt;
-import com.fortify.cli.aviator.fpr.model.AuditIssue;
-import com.fortify.cli.aviator.fpr.processor.AuditProcessor;
-import com.fortify.cli.aviator.fpr.model.FPRInfo;
-import com.fortify.cli.aviator.util.IssueOrderingComparator;
-import com.fortify.cli.aviator.fpr.model.Vulnerability;
-import com.fortify.cli.aviator.fpr.filter.Filter;
-import com.fortify.cli.aviator.fpr.filter.FilterSet;
-import com.fortify.cli.aviator.fpr.filter.TagDefinition;
+import com.fortify.cli.aviator.audit.processor.AuditProcessor;
+import com.fortify.cli.aviator.config.TagMappingConfig;
 import com.fortify.cli.aviator.grpc.AviatorGrpcClient;
 import com.fortify.cli.aviator.grpc.AviatorGrpcClientHelper;
+import com.fortify.cli.aviator.grpc.AviatorRequestPolicy;
+import com.fortify.cli.aviator.grpc.SastStreamOutcome;
 import com.fortify.cli.aviator.util.Constants;
-import com.fortify.cli.aviator.util.StringUtil;
+import com.fortify.cli.aviator.util.ResourceUtil;
+import com.fortify.cli.common.fpr.Vulnerability;
+import com.fortify.cli.common.fpr.filter.Filter;
+import com.fortify.cli.common.fpr.filter.FilterSelection;
+import com.fortify.cli.common.fpr.filter.FilterSet;
+import com.fortify.cli.common.fpr.filter.FolderDefinition;
+import com.fortify.cli.common.fpr.filter.TagDefinition;
+import com.fortify.cli.common.fpr.filter.VulnerabilityFilterer;
+import com.fortify.cli.common.fpr.model.AuditIssue;
+import com.fortify.cli.common.fpr.model.FPRInfo;
+import com.fortify.cli.common.fpr.model.FVDLMetadata;
+import com.fortify.cli.common.fpr.util.StringUtil;
+
+import lombok.Builder;
 
 
 public class IssueAuditor {
@@ -51,7 +71,6 @@ public class IssueAuditor {
     public final int MAX_TOTAL;
     public final String MAX_PER_CATEGORY_EXCEEDED;
     public final String MAX_TOTAL_EXCEEDED;
-    private final TagDefinition resultsTag;
 
     public final String SSCApplicationName;
     public final String SSCApplicationVersion;
@@ -61,15 +80,24 @@ public class IssueAuditor {
     private final AuditProcessor auditProcessor;
     private final Map<String, AuditIssue> auditIssueMap;
     private final FPRInfo fprInfo;
+    private final FilterSelection filterSelection;
 
-    private final TagDefinition analysisTag;
+    private final String primaryTagId;
+    private final String mappedTagId;
     private TagDefinition humanAuditTag;
     private TagDefinition aviatorStatusTag;
+    private final SourceLanguageResolver sourceLanguageResolver;
+    private final FVDLMetadata fvdlMetadata;
+    private final AuditFprOptions options;
+    private final Set<String> resultTagIds;
 
-    private final IAviatorLogger logger;
-
-    public IssueAuditor(List<Vulnerability> vulnerabilities, AuditProcessor auditProcessor, Map<String, AuditIssue> auditIssueMap, FPRInfo fprInfo, String SSCApplicationName, String SSCApplicationVersion , IAviatorLogger logger) {
-        this.logger = logger;
+    @Builder
+    public IssueAuditor(List<Vulnerability> vulnerabilities, AuditProcessor auditProcessor, Map<String, AuditIssue> auditIssueMap,
+            FPRInfo fprInfo, FilterSelection filterSelection, SourceLanguageResolver sourceLanguageResolver,
+            FVDLMetadata fvdlMetadata, AuditFprOptions options) {
+        Objects.requireNonNull(options, "options");
+        Objects.requireNonNull(options.getSourceDecoder(), "sourceDecoder");
+        this.options = options;
         this.MAX_PER_CATEGORY = Constants.MAX_PER_CATEGORY;
         this.MAX_TOTAL = Constants.MAX_TOTAL;
         this.MAX_PER_CATEGORY_EXCEEDED = Constants.MAX_PER_CATEGORY_EXCEEDED;
@@ -79,27 +107,18 @@ public class IssueAuditor {
         this.auditProcessor = auditProcessor;
         this.auditIssueMap = auditIssueMap;
         this.fprInfo = fprInfo;
-        this.SSCApplicationName = SSCApplicationName;
-        this.SSCApplicationVersion = SSCApplicationVersion;
-        this.analysisTag = fprInfo.getFilterTemplate().getTagDefinitions().stream().filter(t -> "Analysis".equalsIgnoreCase(t.getName())).findFirst().orElse(null);
-        this.resultsTag = resolveResultTag("", "", analysisTag);
-    }
-
-    private TagDefinition resolveResultTag(String tagName, String tagGuid, TagDefinition analysisTag) {
-        Optional<TagDefinition> existingTag = fprInfo.getFilterTemplate().getTagDefinitions().stream().filter(t -> t.getName().equalsIgnoreCase(tagName)).findFirst();
-
-        if (existingTag.isPresent()) {
-            return existingTag.get();
+        this.filterSelection = filterSelection;
+        this.SSCApplicationName = options.getSscAppName();
+        this.SSCApplicationVersion = options.getSscAppVersion();
+        this.sourceLanguageResolver = sourceLanguageResolver;
+        this.fvdlMetadata = fvdlMetadata;
+        this.primaryTagId = fprInfo.getFilterTemplate() == null ? null : fprInfo.getFilterTemplate().getPrimaryTagId();
+        this.mappedTagId = resolveMappedTagId();
+        this.resultTagIds = resolveResultTagIds();
+        if (primaryTagId == null) {
+            options.getLogger().warn("FPR primary-tag metadata is unavailable or unreliable; "
+                    + "preserving set human/unknown tag values conservatively");
         }
-
-        if (analysisTag != null) {
-            return analysisTag;
-        }
-
-        List<String> values;
-        values = Arrays.asList(Constants.NOT_AN_ISSUE, Constants.EXPLOITABLE);
-
-        return new TagDefinition(tagName, StringUtil.isEmpty(tagGuid) ? UUID.randomUUID().toString() : tagGuid, values, false);
     }
 
     private TagDefinition resolveAviatorPredictionTag() {
@@ -126,479 +145,342 @@ public class IssueAuditor {
         return new TagDefinition(name, id, values, false);
     }
 
-    public AuditOutcome performAudit(Map<String, AuditResponse> auditResponses, String token,
-                                     String projectName, String projectBuildId, String url) {
-        projectName = StringUtil.isEmpty(projectName) ? projectBuildId : projectName;
-        logger.progress("Starting audit for project: %s", projectName);
+    public AuditOutcome performAudit(Map<String, AuditResponse> auditResponses) {
+        String projectName = StringUtil.isEmpty(options.getAppVersion()) ? fprInfo.getBuildId() : options.getAppVersion();
+        options.getLogger().progress("Starting audit for project: %s", projectName);
 
-        TagDefinition aviatorPredictionTag = resolveAviatorPredictionTag();
+        ConcurrentLinkedDeque<UserPrompt> promptsToAudit = prepareAndFilterPrompts();
+        int totalIssuesToAudit = promptsToAudit.size();
+        options.getLogger().progress("Final count of issues to be audited: %d", totalIssuesToAudit);
+        AuditOutcome outcome = new AuditOutcome(auditResponses, totalIssuesToAudit);
+
+        if (promptsToAudit.isEmpty()) {
+            options.getLogger().progress("Audit skipped - no issues to process after filtering.");
+        } else {
+            try (AviatorGrpcClient client = AviatorGrpcClientHelper.createClient(options.getUrl(), options.getLogger(), DEFAULT_PING_INTERVAL_SECONDS, AviatorRequestPolicy.WAIT_FOR_READY)) {
+                CompletableFuture<SastStreamOutcome> future =
+                        client.processBatchRequests(promptsToAudit, projectName, fprInfo.getBuildId(), SSCApplicationName,
+                            SSCApplicationVersion, options.getToken(), options.getFprHandle(),
+                            options.getFolderPriorityOrder(), options.getSourceDecoder(), fvdlMetadata, options.getAviatorTimeout());
+                outcome = collectAuditOutcome(future, auditResponses, totalIssuesToAudit);
+            }
+        }
+
+        return outcome;
+    }
+
+    AuditOutcome collectAuditOutcome(CompletableFuture<SastStreamOutcome> future,
+            Map<String, AuditResponse> auditResponses, int totalIssuesToAudit) {
+        String timeoutMessage = null;
+        try {
+            SastStreamOutcome streamOutcome = future.get();
+            if (streamOutcome instanceof SastStreamOutcome.Failed failed) {
+                boolean hasUsableSuccess = failed.responses().values().stream().anyMatch(response ->
+                        "SUCCESS".equalsIgnoreCase(response.getStatus())
+                                && response.getAuditResult() != null
+                                && !StringUtil.isEmpty(response.getAuditResult().getTagValue()));
+                if (!hasUsableSuccess) {
+                    throw failed.failure();
+                }
+                LOG.debug("Audit stream failure details", failed.failure());
+                options.getLogger().warn(
+                        "WARN: Audit stream failed. Received responses: %d. Remaining responses are unavailable.",
+                        failed.responses().size());
+            } else {
+                options.getLogger().progress("Audit stream completed");
+            }
+            auditResponses.putAll(streamOutcome.responses());
+        } catch (ExecutionException e) {
+            Throwable cause = e.getCause();
+            if (cause instanceof AviatorStreamTimeoutException timeout) {
+                var partial = timeout.getPartialResult(AuditOutcome.class);
+                partial.getAuditResponses().values().forEach(response -> auditResponses.put(response.getIssueId(), response));
+                timeoutMessage = "TIMEOUT: " + timeout.getMessage();
+                options.getLogger().error("%s; preserving %d completed audits", timeoutMessage, auditResponses.size());
+            } else if (cause instanceof AviatorQuotaFilterException) {
+                options.getLogger().progress("All issues filtered out due to quota constraints: %s", cause.getMessage());
+                totalIssuesToAudit = 0;
+            } else if (cause instanceof AviatorSimpleException) {
+                throw (AviatorSimpleException) cause;
+            } else if (cause instanceof AviatorTechnicalException) {
+                throw (AviatorTechnicalException) cause;
+            } else {
+                throw new AviatorTechnicalException("Unexpected error during audit execution", cause);
+            }
+        } catch (InterruptedException e) {
+            options.getLogger().error("Audit failed due to interruption");
+            Thread.currentThread().interrupt();
+            throw new AviatorTechnicalException("Audit interrupted", e);
+        }
+        var outcome = new AuditOutcome(auditResponses, totalIssuesToAudit);
+        outcome.setTimeoutMessage(timeoutMessage);
+        return outcome;
+    }
+
+    private ConcurrentLinkedDeque<UserPrompt> prepareAndFilterPrompts() {
         aviatorStatusTag = resolveAviatorStatusTag();
         humanAuditTag = resolveHumanAuditStatus();
-        LOG.debug("Initialized tags - prediction: {}, status: {}, human: {}",
-                aviatorPredictionTag, aviatorStatusTag, humanAuditTag);
 
-        if (fprInfo.getDefaultEnabledFilterSet() != null) {
-            vulnerabilities = filterVulnerabilities(vulnerabilities, fprInfo.getDefaultEnabledFilterSet());
-        }
+        FilterSet activeFilterSet = filterSelection.getActiveFilterSet();
+        List<Vulnerability> filteredVulnerabilities;
 
-        userPrompts.clear();
-        vulnerabilities.stream().map(IssueObjBuilder::buildIssueObj).forEach(userPrompts::add);
-        LOG.info("Built {} user prompts from vulnerabilities", userPrompts.size());
-
-        userPrompts = userPrompts.stream().filter(this::shouldInclude).collect(Collectors.toList());
-
-        ConcurrentLinkedDeque<UserPrompt> filteredUserPrompts = getIssuesToAudit();
-        int totalIssuesToAudit = filteredUserPrompts.size();
-        logger.progress("Filtered issues count: %d", filteredUserPrompts.size());
-
-        if (filteredUserPrompts.isEmpty()) {
-            logger.progress("Audit skipped - no issues to process");
+        if (activeFilterSet != null) {
+            filteredVulnerabilities = filterVulnerabilities(this.vulnerabilities, activeFilterSet);
         } else {
-            try (AviatorGrpcClient client = AviatorGrpcClientHelper.createClient(url, logger, DEFAULT_PING_INTERVAL_SECONDS)) {
-                CompletableFuture<Map<String, AuditResponse>> future =
-                        client.processBatchRequests(filteredUserPrompts, projectName, fprInfo.getBuildId(), SSCApplicationName, SSCApplicationVersion, token);
-                Map<String, AuditResponse> responses = future.get(500, TimeUnit.MINUTES);
-                responses.forEach((requestId, response) -> auditResponses.put(response.getIssueId(), response));
-                logger.progress("Audit completed");
-            } catch (ExecutionException e) {
-                Throwable cause = e.getCause();
-                if (cause instanceof AviatorSimpleException) {
-                    throw (AviatorSimpleException) cause;
-                } else if (cause instanceof AviatorTechnicalException) {
-                    throw (AviatorTechnicalException) cause;
-                } else {
-                    throw new AviatorTechnicalException("Unexpected error during audit execution", cause);
-                }
-            } catch (TimeoutException e) {
-                logger.error("Audit failed due to timeout after 500 minutes");
-                throw new AviatorTechnicalException("Audit timed out after 500 minutes", e);
-            } catch (InterruptedException e) {
-                logger.error("Audit failed due to interruption");
-                Thread.currentThread().interrupt();
-                throw new AviatorTechnicalException("Audit interrupted", e);
-            }
+            LOG.info("No active filter set. All applicable issues will be considered.");
+            filteredVulnerabilities = new ArrayList<>(this.vulnerabilities);
         }
 
-        fprInfo.setResultsTag(resultsTag.getId());
-        return new AuditOutcome(auditResponses, totalIssuesToAudit);
-    }
+        // Convert the filtered vulnerabilities to UserPrompts
+        List<UserPrompt> prompts = filteredVulnerabilities.stream()
+            .map(vulnerability -> IssueObjBuilder.buildIssueObj(vulnerability, sourceLanguageResolver))
+                .collect(Collectors.toList());
 
-    private ConcurrentLinkedDeque<UserPrompt> getIssuesToAudit() {
-        List<UserPrompt> eligibleUserPrompts = userPrompts.stream()
+        // Apply secondary checks (like 'isAudited')
+        prompts = prompts.stream()
                 .filter(this::shouldInclude)
-                .toList();
+                .collect(Collectors.toList());
 
-        Map<String, List<UserPrompt>> issuesByCategory = eligibleUserPrompts.stream()
-                .collect(Collectors.groupingBy(UserPrompt::getCategory));
-
-        Map<String, Integer> newIssuesInCategoryCapped = new HashMap<>();
-        int totalNewIssues = 0;
-        int totalNewIssuesCapped = 0;
-
-        List<String> categories = new ArrayList<>(issuesByCategory.keySet());
-        for (String category : categories) {
-            List<UserPrompt> issues = issuesByCategory.get(category);
-            issues.sort(new IssueOrderingComparator());
-            issuesByCategory.put(category, issues);
-
-            int newIssuesCount = issues.size();
-            int cappedCount = Math.min(MAX_PER_CATEGORY, newIssuesCount);
-
-            newIssuesInCategoryCapped.put(category, cappedCount);
-            totalNewIssues += newIssuesCount;
-            totalNewIssuesCapped += cappedCount;
-        }
-
-        if (totalNewIssuesCapped <= MAX_TOTAL) {
-            LOG.debug("Total capped issues ({}) is within the limit ({}), using simpler per-category limiting.", totalNewIssuesCapped, MAX_TOTAL);
-            return getIssuesToAuditLimitedByCategoryCount(issuesByCategory, totalNewIssues);
-        }
-
-        LOG.debug("Total capped issues ({}) exceeds the limit ({}), applying proportional limiting.", totalNewIssuesCapped, MAX_TOTAL);
-
-        double auditAllThreshold = (issuesByCategory.isEmpty()) ? 0 : totalNewIssuesCapped / (2.0 * issuesByCategory.size());
-        int auditAllTotal = 0;
-        int auditSomeTotal = 0;
-
-        for (int count : newIssuesInCategoryCapped.values()) {
-            if (count < auditAllThreshold) {
-                auditAllTotal += count;
-            } else {
-                auditSomeTotal += count;
-            }
-        }
-
-        ConcurrentLinkedDeque<UserPrompt> issuesToAudit = new ConcurrentLinkedDeque<>();
-        double auditFraction = (auditSomeTotal == 0) ? 0 : ((double) MAX_TOTAL - (double) auditAllTotal) / (double) auditSomeTotal;
-        auditFraction = Math.max(0.0, Math.min(1.0, auditFraction));
-        for (Map.Entry<String, List<UserPrompt>> entry : issuesByCategory.entrySet()) {
-            String category = entry.getKey();
-            List<UserPrompt> issues = entry.getValue();
-            long totalLimitIndex = Math.round(auditFraction * newIssuesInCategoryCapped.get(category));
-
-            for (int i = 0; i < issues.size(); i++) {
-                UserPrompt issue = issues.get(i);
-                if (i >= MAX_PER_CATEGORY) {
-                    updateSkippedIssue(issue, MAX_PER_CATEGORY_EXCEEDED, issues.size(), totalNewIssues);
-                } else if (newIssuesInCategoryCapped.get(category) >= auditAllThreshold && i >= totalLimitIndex) {
-                    updateSkippedIssue(issue, MAX_TOTAL_EXCEEDED, issues.size(), totalNewIssues);
-                } else {
-                    issuesToAudit.add(issue);
-                }
-            }
-        }
-
-        return issuesToAudit;
+        return prompts.stream().collect(Collectors.toCollection(ConcurrentLinkedDeque::new));
     }
 
-    private ConcurrentLinkedDeque<UserPrompt> getIssuesToAuditLimitedByCategoryCount(Map<String, List<UserPrompt>> issuesByCategory, int totalCount) {
-        ConcurrentLinkedDeque<UserPrompt> issuesToAudit = new ConcurrentLinkedDeque<>();
-
-        for (Map.Entry<String, List<UserPrompt>> entry : issuesByCategory.entrySet()) {
-            List<UserPrompt> issues = entry.getValue();
-
-            if (issues.size() <= MAX_PER_CATEGORY) {
-                issuesToAudit.addAll(issues);
-            } else {
-                for (int i = 0; i < issues.size(); i++) {
-                    UserPrompt issue = issues.get(i);
-                    if (i < MAX_PER_CATEGORY) {
-                        issuesToAudit.add(issue);
-                    } else {
-                        updateSkippedIssue(issue, MAX_PER_CATEGORY_EXCEEDED, issues.size(), totalCount);
-                    }
-                }
-            }
-        }
-        return issuesToAudit;
-    }
 
     private boolean shouldInclude(UserPrompt userPrompt) {
+        AuditIssue auditIssue = auditIssue(userPrompt);
+        if (hasHumanTriage(auditIssue)) {
+            LOG.debug("Skipping suppressed or human-triaged issue ID: {}", userPrompt.getIssueData().getInstanceID());
+            return false;
+        }
+        if (options.isForceReaudit()) {
+            if (isAviatorWork(auditIssue)) {
+                LOG.debug("Including previously processed Aviator issue for force re-audit: {}",
+                        userPrompt.getIssueData().getInstanceID());
+                return true;
+            }
+        }
 
         if (isAudited(userPrompt)) {
             LOG.debug("Skipping already audited issue ID: {}", userPrompt.getIssueData().getInstanceID());
             return false;
         }
 
-        if (humanAuditTag != null) {
-            String issueId = userPrompt.getIssueData().getInstanceID();
-            String status = Optional.ofNullable(auditIssueMap.get(issueId)).map(AuditIssue::getTags).map(tags -> tags.get("604f0fbe-b5fe-47cd-a9cb-587ad8ebe93a")).orElse(null);
-            if (!StringUtil.isEmpty(status) && !Constants.PENDING_REVIEW.equalsIgnoreCase(status)) {
-                LOG.debug("Skipping because already manually audited: {}", issueId);
-                return false;
-            }
+        if (humanAuditTag != null && isManuallyAudited(auditIssue)) {
+            LOG.debug("Skipping because already manually audited: {}", userPrompt.getIssueData().getInstanceID());
+            return false;
         }
 
-        if (aviatorStatusTag != null) {
-            String issueId = userPrompt.getIssueData().getInstanceID();
-            String status = Optional.ofNullable(auditIssueMap.get(issueId)).map(AuditIssue::getTags).map(tags -> tags.get("FB7B0462-2C2E-46D9-811A-DCC1F3C83051")).orElse(null);
-            if (!StringUtil.isEmpty(status) && Constants.PROCESSED_BY_AVIATOR.equalsIgnoreCase(status)) {
-                LOG.debug("Skipping already PROCESSED_BY_AVIATOR: {}", issueId);
-                return false;
-            }
+        if (aviatorStatusTag != null && isProcessedByAviator(auditIssue)) {
+            LOG.debug("Skipping already processed by Aviator: {}", userPrompt.getIssueData().getInstanceID());
+            return false;
         }
 
         return true;
     }
 
-    private boolean isAudited(UserPrompt userPrompt) {
+    private AuditIssue auditIssue(UserPrompt userPrompt) {
+        return auditIssueMap.get(userPrompt.getIssueData().getInstanceID());
+    }
 
-        String issueId = userPrompt.getIssueData().getInstanceID();
-        AuditIssue auditIssue = auditIssueMap.get(issueId);
+    private static boolean isManuallyAudited(AuditIssue auditIssue) {
+        if (auditIssue == null || auditIssue.getTags() == null) {
+            return false;
+        }
+        return !StringUtil.isPendingReviewValue(auditIssue.getTags().get(Constants.FOD_TAG_ID));
+    }
 
-        if (auditIssue == null) return false;
-        Map<String, String> tags = auditIssue.getTags();
-        String auditorStatusTag = Constants.AUDITOR_STATUS_TAG_ID;
-        boolean isAuditorStatusPopulated = tags.containsKey(auditorStatusTag) && tags.get(auditorStatusTag).equalsIgnoreCase("Pending Review");
-        String aviatorExpectedOutcome = Constants.AVIATOR_EXPECTED_OUTCOME_TAG_ID;
-        String analysisTagS = Constants.ANALYSIS_TAG_ID;
+    private boolean isProcessedByAviator(AuditIssue auditIssue) {
+        if (auditIssue == null || auditIssue.getTags() == null) {
+            return false;
+        }
+        String status = auditIssue.getTagValue(Constants.AVIATOR_STATUS_TAG_ID);
+        return !StringUtil.isEmpty(status) && Constants.PROCESSED_BY_AVIATOR.equalsIgnoreCase(status);
+    }
 
-        if (auditIssueMap.containsKey(issueId)) {
-            if (auditIssue.isSuppressed()){
-                return true;
+    private boolean hasHumanTriage(AuditIssue auditIssue) {
+        if (auditIssue == null) {
+            return false;
+        }
+        if (auditIssue.isSuppressed()) {
+            return true;
+        }
+        Set<String> triageTagIds = primaryTagId == null ? new LinkedHashSet<>(resultTagIds)
+                : new LinkedHashSet<>(List.of(primaryTagId, Constants.AUDITOR_STATUS_TAG_ID, Constants.FOD_TAG_ID));
+        if (primaryTagId == null && auditIssue.getTags() != null) {
+            triageTagIds.addAll(auditIssue.getTags().keySet());
+            triageTagIds.removeIf(tagId -> Constants.AVIATOR_STATUS_TAG_ID.equalsIgnoreCase(tagId)
+                    || Constants.AVIATOR_PREDICTION_TAG_ID.equalsIgnoreCase(tagId)
+                    || Constants.AVIATOR_EXPECTED_OUTCOME_TAG_ID.equalsIgnoreCase(tagId));
+        } else if (!StringUtil.isEmpty(mappedTagId)) {
+            triageTagIds.add(mappedTagId);
+        }
+        for (String tagId : triageTagIds) {
+            if (!isResultTagSet(auditIssue, tagId)) {
+                continue;
             }
-            if (isAuditorStatusPopulated || tags.containsKey(aviatorExpectedOutcome)) {
-                return true;
+            String username = lastWriterUsername(auditIssue, tagId);
+            if (Constants.isAviatorAuditUsername(username)) {
+                continue;
             }
-            if (tags.containsKey(analysisTag.getId()) && !tags.get(analysisTag.getId()).equalsIgnoreCase("Not Set") && !tags.get(analysisTag.getId()).equalsIgnoreCase(Constants.PENDING_REVIEW) && !StringUtil.isEmpty(tags.get(analysisTag.getId()))) {
-                return true;
+            if (StringUtil.isEmpty(username)) {
+                options.getLogger().warn("Skipping issue '%s': set triage tag '%s' has an unknown writer; "
+                        + "an Aviator processed marker does not establish ownership", auditIssue.getInstanceId(), tagId);
             }
-            if (tags.containsKey(analysisTagS) && !tags.get(analysisTagS).equalsIgnoreCase("Not Set") && !StringUtil.isEmpty(tags.get(analysisTagS))) {
+            return true;
+        }
+        return false;
+    }
+
+    private boolean isAviatorWork(AuditIssue auditIssue) {
+        if (isProcessedByAviator(auditIssue)) {
+            return true;
+        }
+        for (String tagId : resultTagIds) {
+            if (isResultTagSet(auditIssue, tagId) && Constants.isAviatorAuditUsername(lastWriterUsername(auditIssue, tagId))) {
                 return true;
             }
         }
         return false;
     }
 
-    public List<Vulnerability> filterVulnerabilities(List<Vulnerability> vulnerabilities, FilterSet fs) {
-        if (fs == null || vulnerabilities == null) {
-            return vulnerabilities;
-        }
-
-        Set<Vulnerability> resultSet = new HashSet<>();
-
-        for (Filter filter : fs.getFilters()) {
-            String actionParam = filter.getActionParam();
-            String query = filter.getQuery();
-            String action = filter.getAction();
-
-            if ("true".equalsIgnoreCase(actionParam)) {
-                if ("setFolder".equalsIgnoreCase(action)) {
-                    processSpecialQuery(vulnerabilities, query, resultSet, true);
-                } else if ("hide".equalsIgnoreCase(action)) {
-                    processSpecialQuery(vulnerabilities, query, resultSet, false);
-                }
-            } else if (StringUtil.isValidUUID(actionParam)) {
-                if ("setFolder".equalsIgnoreCase(action)) {
-                    processAdvancedQuery(vulnerabilities, query, resultSet, true);
-                } else if ("hide".equalsIgnoreCase(action)) {
-                    processAdvancedQuery(vulnerabilities, query, resultSet, false);
-                }
-            }
-        }
-
-        return new ArrayList<>(resultSet);
-    }
-
-    private void processAdvancedQuery(List<Vulnerability> vulnerabilities, String query, Set<Vulnerability> resultSet, boolean shouldAdd) {
-        Pattern fortifyPriorityPattern = Pattern.compile("confidence:\\[(\\d+),(\\d+)]\\s*severity:\\((\\d+),(\\d+)]");
-        Matcher fortifyPriorityMatcher = fortifyPriorityPattern.matcher(query);
-
-        Pattern newPattern = Pattern.compile("confidence:\\[(\\d+(\\.\\d+)?)-(\\d+(\\.\\d+)?)]\\s*AND\\s*\\[fortify priority order]:(\\w+)");
-        Matcher newMatcher = newPattern.matcher(query);
-
-        Pattern fortifyPriorityOrderPattern = Pattern.compile("\\[fortify priority order]:(\\w+)");
-        Matcher fortifyPriorityOrderMatcher = fortifyPriorityOrderPattern.matcher(query);
-
-        if (newMatcher.matches()) {
-            handleNewPatternMatching(vulnerabilities, resultSet, newMatcher, shouldAdd);
-        } else if (fortifyPriorityMatcher.matches()) {
-            handleFortifyPriorityMatching(vulnerabilities, resultSet, fortifyPriorityMatcher, shouldAdd);
-        } else if (fortifyPriorityOrderMatcher.matches()) {
-            handleFortifyPriorityOrderMatching(vulnerabilities, resultSet, fortifyPriorityOrderMatcher, shouldAdd);
-        } else {
-            handleDefaultCase(vulnerabilities, resultSet, shouldAdd);
-        }
-    }
-
-    private void handleFortifyPriorityOrderMatching(List<Vulnerability> vulnerabilities, Set<Vulnerability> resultSet, Matcher matcher, boolean shouldAdd) {
-        String priority = matcher.group(1).toUpperCase();
-
-        vulnerabilities.stream().filter(vuln -> vuln.getPriority() != null && vuln.getPriority().equalsIgnoreCase(priority)).forEach(vuln -> {
-            if (shouldAdd) {
-                resultSet.add(vuln);
-            } else {
-                resultSet.remove(vuln);
-            }
-        });
-    }
-
-    private void handleNewPatternMatching(List<Vulnerability> vulnerabilities, Set<Vulnerability> resultSet, Matcher newMatcher, boolean shouldAdd) {
-        double confidenceMin = Double.parseDouble(newMatcher.group(1));
-        double confidenceMax = Double.parseDouble(newMatcher.group(3));
-        String priority = newMatcher.group(5).toUpperCase();
-
-        vulnerabilities.stream().filter(vuln -> {
-            if (vuln.getConfidence() >= confidenceMin && vuln.getConfidence() <= confidenceMax) {
-                return vuln.getPriority() != null && vuln.getPriority().toUpperCase().equals(priority);
-            }
-            return false;
-        }).forEach(vuln -> {
-            if (shouldAdd) {
-                resultSet.add(vuln);
-            } else {
-                resultSet.remove(vuln);
-            }
-        });
-    }
-
-    private void handleFortifyPriorityMatching(List<Vulnerability> vulnerabilities, Set<Vulnerability> resultSet, Matcher fortifyPriorityMatcher, boolean shouldAdd) {
-        int[] ranges = parseRanges(fortifyPriorityMatcher);
-
-        if (ranges.length != 4) {
-            return;
-        }
-
-        int confidenceMin = ranges[0];
-        int confidenceMax = ranges[1];
-        int severityMin = ranges[2];
-        int severityMax = ranges[3];
-
-        vulnerabilities.stream().filter(vuln -> vuln.getConfidence() >= confidenceMin && vuln.getConfidence() <= confidenceMax && vuln.getInstanceSeverity() > severityMin && vuln.getInstanceSeverity() <= severityMax).forEach(vuln -> {
-            if (shouldAdd) {
-                resultSet.add(vuln);
-            } else {
-                resultSet.remove(vuln);
-            }
-        });
-    }
-
-    private void handleDefaultCase(List<Vulnerability> vulnerabilities, Set<Vulnerability> resultSet, boolean shouldAdd) {
-        vulnerabilities.forEach(vuln -> {
-            if (shouldAdd) {
-                resultSet.add(vuln);
-            } else {
-                resultSet.remove(vuln);
-            }
-        });
-    }
-
-    public static int[] parseRanges(Matcher matcher) {
-        matcher.reset();
-        if (matcher.find()) {
-            return new int[]{Integer.parseInt(matcher.group(1)), Integer.parseInt(matcher.group(2)), Integer.parseInt(matcher.group(3)), Integer.parseInt(matcher.group(4))};
-        }
-        return new int[0];
-    }
-
-    private void processSpecialQuery(List<Vulnerability> vulnerabilities, String query, Set<Vulnerability> resultSet, boolean shouldAdd) {
-        List<String> conditions = splitQueryIntoConditions(query);
-
-        if (conditions.isEmpty()) {
-            if (shouldAdd) {
-                resultSet.addAll(vulnerabilities);
-            }
-            return;
-        }
-
-        for (Vulnerability vuln : vulnerabilities) {
-            boolean matchesAllConditions = true;
-
-            for (String condition : conditions) {
-                if (!condition.contains(":")) continue;
-
-                String[] parts = condition.split(":", 2);
-                String field = parts[0].trim();
-                String value = parts[1].trim();
-
-                value = value.replace("\\:", ":");
-
-                boolean isNegation = value.startsWith("!");
-                String actualValue = isNegation ? value.substring(1) : value;
-
-                boolean matches;
-                if (field.equalsIgnoreCase("confidence") || field.equalsIgnoreCase("severity")) {
-                    matches = checkRangeMatch(vuln, field, actualValue);
-                } else {
-                    matches = checkFieldMatch(vuln, field, actualValue);
-                }
-
-                if (isNegation) {
-                    matches = !matches;
-                }
-
-                if (!matches) {
-                    matchesAllConditions = false;
-                    break;
-                }
-            }
-
-            if (matchesAllConditions) {
-                if (shouldAdd) {
-                    resultSet.add(vuln);
-                } else {
-                    resultSet.remove(vuln);
-                }
-            }
-        }
-    }
-
-    private boolean checkRangeMatch(Vulnerability vuln, String field, String range) {
-        Pattern rangePattern = Pattern.compile("([\\[(])(\\d+(\\.\\d+)?),(\\d+(\\.\\d+)?)([])])");
-        Matcher rangeMatcher = rangePattern.matcher(range);
-
-        if (!rangeMatcher.matches()) {
+    private boolean isResultTagSet(AuditIssue auditIssue, String tagId) {
+        if (auditIssue == null) {
             return false;
         }
-
-        double value;
-        if (field.equalsIgnoreCase("confidence")) {
-            value = vuln.getConfidence();
-        } else if (field.equalsIgnoreCase("severity")) {
-            value = vuln.getInstanceSeverity();
-        } else {
-            return false;
-        }
-
-        double min = Double.parseDouble(rangeMatcher.group(2));
-        double max = Double.parseDouble(rangeMatcher.group(4));
-        boolean includeMin = rangeMatcher.group(1).equals("[");
-        boolean includeMax = rangeMatcher.group(5).equals("]");
-
-        if (includeMin && includeMax) {
-            return value >= min && value <= max;
-        } else if (includeMin) {
-            return value >= min && value < max;
-        } else if (includeMax) {
-            return value > min && value <= max;
-        } else {
-            return value > min && value < max;
-        }
+        return !StringUtil.isPendingReviewValue(auditIssue.getTagValue(tagId));
     }
 
-    private List<String> splitQueryIntoConditions(String query) {
-        List<String> conditions = new ArrayList<>();
-        Pattern conditionPattern = Pattern.compile("(\\w+):(.*?)(?=\\s\\w+:|$)");
-        Matcher matcher = conditionPattern.matcher(query);
-
-        while (matcher.find()) {
-            conditions.add(matcher.group().trim());
-        }
-
-        return conditions;
+    private String lastWriterUsername(AuditIssue auditIssue, String tagId) {
+        String username = auditIssue.getLastTagUsername(tagId);
+        return StringUtil.isEmpty(username) ? null : username;
     }
 
-
-    private boolean checkFieldMatch(Vulnerability vuln, String field, String value) {
-        return switch (field.toLowerCase()) {
-            case "audience" ->
-                    vuln.getAudience() != null && vuln.getAudience().toLowerCase().contains(value.toLowerCase());
-            case "analyzer" -> vuln.getAnalyzer() != null && vuln.getAnalyzer().equalsIgnoreCase(value.toLowerCase());
-            case "category" -> vuln.getCategory() != null && vuln.getCategory().equalsIgnoreCase(value.toLowerCase());
-            case "fortify priority order" -> vuln.getPriority() != null && vuln.getPriority().equalsIgnoreCase(value);
-            default -> false;
-        };
+    private Set<String> resolveResultTagIds() {
+        Set<String> tagIds = new LinkedHashSet<>(List.of(
+                Constants.ANALYSIS_TAG_ID, Constants.AUDITOR_STATUS_TAG_ID, Constants.FOD_TAG_ID));
+        if (primaryTagId != null) {
+            tagIds.add(primaryTagId);
+        }
+        if (!StringUtil.isEmpty(mappedTagId)) {
+            tagIds.add(mappedTagId);
+        }
+        return tagIds;
     }
 
-    private void updateSkippedIssue(UserPrompt userPrompt, String reasonTemplate, int issuesInCategory, int totalIssues) {
-        if (userPrompt == null || userPrompt.getIssueData() == null) {
-            LOG.error("Cannot update skipped issue status for null userPrompt or issue data.");
-            return;
-        }
-        String instanceId = userPrompt.getIssueData().getInstanceID();
-        AuditIssue auditIssue = auditIssueMap.get(instanceId);
-
-        String comment = reasonTemplate
-                .replace("{issues_new_in_category}", String.valueOf(issuesInCategory))
-                .replace("{MAX_PER_CATEGORY}", String.valueOf(MAX_PER_CATEGORY))
-                .replace("{issues_new_total}", String.valueOf(totalIssues))
-                .replace("{MAX_TOTAL}", String.valueOf(MAX_TOTAL));
-
-        if (auditIssue != null) {
-            LOG.debug("Updating existing audit entry for skipped issue: {}", instanceId);
-            try {
-                auditProcessor.addCommentToIssueXml(instanceId, comment, Constants.USER_NAME);
-            } catch (Exception e) {
-                LOG.error("Failed to add comment to XML for skipped issue {}: {}", instanceId, e.getMessage());
-            }
-
-            auditProcessor.updateIssueTag(auditIssue, Constants.AVIATOR_STATUS_TAG_ID, Constants.PROCESSED_BY_AVIATOR);
-
-            Map<String, String> tags = auditIssue.getTags();
-            String currentAnalysisStatus = tags.get(Constants.ANALYSIS_TAG_ID);
-            if (currentAnalysisStatus == null || currentAnalysisStatus.isEmpty() || "Not Set".equalsIgnoreCase(currentAnalysisStatus)) {
-                auditProcessor.updateIssueTag(auditIssue, Constants.ANALYSIS_TAG_ID, Constants.PENDING_REVIEW);
-                LOG.debug("Set Analysis tag to Pending Review for skipped issue: {}", instanceId);
-            } else {
-                LOG.debug("Skipped issue {} already has Analysis status '{}', not changing.", instanceId, currentAnalysisStatus);
-            }
-
+    private String resolveMappedTagId() {
+        String tagMappingPath = options.getTagMappingPath();
+        TagMappingConfig config;
+        if (tagMappingPath == null || tagMappingPath.isBlank()) {
+            config = AviatorConfigManager.getInstance().getDefaultTagMappingConfig();
         } else {
             try {
-                auditProcessor.addSkippedIssueElement(instanceId, comment);
+                config = ResourceUtil.loadYamlFile(new File(tagMappingPath), TagMappingConfig.class);
             } catch (Exception e) {
-                LOG.error("Failed to add skipped issue element to audit.xml for {}: {}", instanceId, e.getMessage());
+                throw new AviatorTechnicalException("Could not read tag mapping file " + tagMappingPath, e);
             }
+            if (config == null) {
+                throw new AviatorSimpleException("Empty tag mapping configuration: " + tagMappingPath);
+            }
+        }
+        return config.getSast() != null && config.getSast().getTag_id() != null
+                ? config.getSast().getTag_id() : config.getTag_id();
+    }
+
+    private boolean isAudited(UserPrompt userPrompt) {
+        String issueId = userPrompt.getIssueData().getInstanceID();
+        AuditIssue auditIssue = auditIssueMap.get(issueId);
+
+        if (auditIssue == null) return false;
+
+        Map<String, String> tags = auditIssue.getTags();
+        if (tags == null) return false;
+
+        String auditorStatusTag = Constants.AUDITOR_STATUS_TAG_ID;
+
+        String auditorStatusValue = tags.get(auditorStatusTag);
+        if (!StringUtil.isPendingReviewValue(auditorStatusValue)) {
+            return true;
+        }
+
+        String aviatorExpectedOutcome = Constants.AVIATOR_EXPECTED_OUTCOME_TAG_ID;
+
+        if (auditIssueMap.containsKey(issueId)) {
+            if (auditIssue.isSuppressed()){
+                return true;
+            }
+            if (tags.containsKey(aviatorExpectedOutcome)) {
+                return true;
+            }
+
+            String triageTagId = primaryTagId == null ? Constants.ANALYSIS_TAG_ID : primaryTagId;
+            if (!StringUtil.isPendingReviewValue(auditIssue.getTagValue(triageTagId))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private List<Vulnerability> filterVulnerabilities(List<Vulnerability> allVulnerabilities, FilterSet fs) {
+        List<String> targetFolderNames = filterSelection.getTargetFolderNames();
+
+        List<Filter> folderFilters = fs.getFilters().stream()
+            .filter(f -> "setFolder".equalsIgnoreCase(f.getAction()))
+            .collect(Collectors.toList());
+
+        List<Filter> hideFilters = fs.getFilters().stream()
+            .filter(f -> "hide".equalsIgnoreCase(f.getAction()))
+            .collect(Collectors.toList());
+
+        Map<String, List<Vulnerability>> folderContents = new HashMap<>();
+
+        // 1. Process "setFolder" filters
+        if (folderFilters.isEmpty()) {
+            folderContents.put("Default", new ArrayList<>(allVulnerabilities));
+        } else {
+            for (Filter folderFilter : folderFilters) {
+                List<Vulnerability> matches = VulnerabilityFilterer.filter(allVulnerabilities, folderFilter.getQuery());
+                folderContents.computeIfAbsent(folderFilter.getActionParam(), k -> new ArrayList<>()).addAll(matches);
+            }
+        }
+
+        // 2. Process "hide" filters
+        for (Filter hideFilter : hideFilters) {
+            for (List<Vulnerability> folderList : folderContents.values()) {
+                if (folderList.isEmpty()) continue;
+
+                List<Vulnerability> toHide = VulnerabilityFilterer.filter(folderList, hideFilter.getQuery());
+                if (!toHide.isEmpty()) {
+                    folderList.removeAll(toHide);
+                }
+            }
+        }
+
+        // 3. Selection Logic (Flatten all or select specific folders)
+        if (!filterSelection.isFilteringByFolder()) {
+            List<Vulnerability> result = folderContents.values().stream()
+                .flatMap(List::stream)
+                .distinct()
+                .collect(Collectors.toList());
+            options.getLogger().info("FilterSet '{}' applied. {} of {} total vulnerabilities remain.", fs.getTitle(), result.size(), allVulnerabilities.size());
+            return result;
+        } else {
+            Set<String> targetFolderIds = fs.getFolderDefinitions().stream()
+                .filter(fd -> targetFolderNames.stream().anyMatch(name -> name.equalsIgnoreCase(fd.getName())))
+                .map(FolderDefinition::getId)
+                .collect(Collectors.toSet());
+
+            if (targetFolderIds.isEmpty()) {
+                String available = fs.getFolderDefinitions().stream().map(FolderDefinition::getName).collect(Collectors.joining("', '", "'", "'"));
+                throw new AviatorSimpleException("Folder(s) not found in FilterSet '"+fs.getTitle()+"'. Available folders: "+available);
+            }
+
+            List<Vulnerability> result = folderContents.entrySet().stream()
+                .filter(entry -> targetFolderIds.contains(entry.getKey()))
+                .flatMap(entry -> entry.getValue().stream())
+                .distinct()
+                .collect(Collectors.toList());
+
+            options.getLogger().info("Filtered by folder(s) '{}'. {} vulnerabilities remain.", targetFolderNames, result.size());
+            return result;
         }
     }
 }

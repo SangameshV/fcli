@@ -1,15 +1,15 @@
-/*******************************************************************************
- * Copyright 2021, 2023 Open Text.
+/*
+ * Copyright 2021-2026 Open Text.
  *
- * The only warranties for products and services of Open Text 
- * and its affiliates and licensors ("Open Text") are as may 
- * be set forth in the express warranty statements accompanying 
- * such products and services. Nothing herein should be construed 
- * as constituting an additional warranty. Open Text shall not be 
- * liable for technical or editorial errors or omissions contained 
- * herein. The information contained herein is subject to change 
+ * The only warranties for products and services of Open Text
+ * and its affiliates and licensors ("Open Text") are as may
+ * be set forth in the express warranty statements accompanying
+ * such products and services. Nothing herein should be construed
+ * as constituting an additional warranty. Open Text shall not be
+ * liable for technical or editorial errors or omissions contained
+ * herein. The information contained herein is subject to change
  * without notice.
- *******************************************************************************/
+ */
 package com.fortify.cli.ssc.report.helper;
 
 import java.util.HashMap;
@@ -23,7 +23,7 @@ import com.fortify.cli.ssc._common.rest.ssc.SSCUrls;
 import kong.unirest.UnirestInstance;
 
 public final class SSCReportTemplateHelper {
-    private final Map<Integer, SSCReportTemplateDescriptor> descriptorsById = new HashMap<>();
+    private final Map<Long, SSCReportTemplateDescriptor> descriptorsById = new HashMap<>();
     private final Map<String, SSCReportTemplateDescriptor> descriptorsByName = new HashMap<>();
     
     /**
@@ -51,7 +51,7 @@ public final class SSCReportTemplateHelper {
     
     public SSCReportTemplateDescriptor getDescriptorByNameOrId(String reportTemplateNameOrId, boolean failIfNotFound) {
         SSCReportTemplateDescriptor descriptor = null;
-        try { descriptor = descriptorsById.get(Integer.parseInt(reportTemplateNameOrId)); }
+        try { descriptor = descriptorsById.get(Long.parseLong(reportTemplateNameOrId)); }
         catch ( NumberFormatException ignore ) {}
         descriptor = descriptor!=null ? descriptor : descriptorsByName.get(reportTemplateNameOrId);
         if ( failIfNotFound && descriptor==null ) {

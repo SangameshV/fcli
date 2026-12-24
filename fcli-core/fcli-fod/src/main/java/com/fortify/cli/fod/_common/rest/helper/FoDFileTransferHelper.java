@@ -1,5 +1,5 @@
-/*******************************************************************************
- * Copyright 2021, 2023 Open Text.
+/*
+ * Copyright 2021-2026 Open Text.
  *
  * The only warranties for products and services of Open Text
  * and its affiliates and licensors ("Open Text") are as may
@@ -9,8 +9,7 @@
  * liable for technical or editorial errors or omissions contained
  * herein. The information contained herein is subject to change
  * without notice.
- *******************************************************************************/
-
+ */
 package com.fortify.cli.fod._common.rest.helper;
 
 import java.io.File;
@@ -23,7 +22,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fortify.cli.common.exception.FcliSimpleException;
 import com.fortify.cli.common.progress.helper.IProgressWriter;
-import com.fortify.cli.common.progress.helper.ProgressWriterType;
+import com.fortify.cli.common.rest.unirest.HttpHeader;
 import com.fortify.cli.common.rest.unirest.URIHelper;
 import com.fortify.cli.fod._common.util.FoDConstants;
 
@@ -42,12 +41,12 @@ public final class FoDFileTransferHelper {
     public static void setChunkSize(int chunkSize) { FoDFileTransferHelper.chunkSize = chunkSize; }
 
     @SneakyThrows
-    public static final JsonNode upload(UnirestInstance unirest, HttpRequest<?> baseRequest, File f) {
+    public static final JsonNode upload(UnirestInstance unirest, HttpRequest<?> baseRequest, File f, IProgressWriter progressWriter) {
         if (!f.exists() || !f.canRead()) {
             throw new FcliSimpleException("Could not read file: " + f.getPath());
         }
         String body = null;
-        try ( FoDProgressMonitor uploadMonitor = new FoDProgressMonitor("Upload") ) {
+        try ( FoDProgressMonitor uploadMonitor = new FoDProgressMonitor(progressWriter, "Upload") ) {
             body =  unirest.request(baseRequest.getHttpMethod().name(), baseRequest.getUrl())
                     .noCharset()
                     .multiPartContent()
@@ -62,13 +61,13 @@ public final class FoDFileTransferHelper {
     }
 
     @SneakyThrows
-    public static final JsonNode uploadChunked(UnirestInstance unirest, HttpRequest<?> baseRequest, File f) {
+    public static final JsonNode uploadChunked(UnirestInstance unirest, HttpRequest<?> baseRequest, File f, IProgressWriter progressWriter) {
         if (!f.exists() || !f.canRead()) {
             throw new FcliSimpleException("Could not read file: " + f.getPath());
         }
         long fileLen = f.length();
         String lastBody = null;
-        try (var fs = new FileInputStream(f); var progressMonitor = new FoDProgressMonitor("Upload"); ) {
+        try (var fs = new FileInputStream(f); var progressMonitor = new FoDProgressMonitor(progressWriter, "Upload"); ) {
             byte[] readByteArray = new byte[chunkSize];
             byte[] sendByteArray;
             int fragmentNumber = 0;
@@ -88,8 +87,9 @@ public final class FoDFileTransferHelper {
                 lastBody = unirest.request(
                                 String.valueOf(baseRequest.getHttpMethod()),
                                 getUri(baseRequest, fragmentNumber++, offset))
-                        .contentType("application/octet-stream")
-                        .header("Accept", "application/json")
+                        // Use headerReplace to replace rather than add headers (avoid duplicates with defaults)
+                        .headerReplace(HttpHeader.CONTENT_TYPE, "application/octet-stream")
+                        .headerReplace(HttpHeader.ACCEPT, "application/json")
                         .body(sendByteArray)
                         .asString()
                         .getBody();
@@ -113,7 +113,7 @@ public final class FoDFileTransferHelper {
 
     @RequiredArgsConstructor
     private static final class FoDProgressMonitor implements ProgressMonitor, AutoCloseable {
-        private final IProgressWriter progressWriter = ProgressWriterType.auto.create();
+        private final IProgressWriter progressWriter;
         private final String action;
 
         @Override

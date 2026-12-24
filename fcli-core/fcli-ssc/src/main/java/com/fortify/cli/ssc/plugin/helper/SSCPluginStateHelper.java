@@ -1,15 +1,15 @@
-/*******************************************************************************
- * Copyright 2021, 2023 Open Text.
+/*
+ * Copyright 2021-2026 Open Text.
  *
- * The only warranties for products and services of Open Text 
- * and its affiliates and licensors ("Open Text") are as may 
- * be set forth in the express warranty statements accompanying 
- * such products and services. Nothing herein should be construed 
- * as constituting an additional warranty. Open Text shall not be 
- * liable for technical or editorial errors or omissions contained 
- * herein. The information contained herein is subject to change 
+ * The only warranties for products and services of Open Text
+ * and its affiliates and licensors ("Open Text") are as may
+ * be set forth in the express warranty statements accompanying
+ * such products and services. Nothing herein should be construed
+ * as constituting an additional warranty. Open Text shall not be
+ * liable for technical or editorial errors or omissions contained
+ * herein. The information contained herein is subject to change
  * without notice.
- *******************************************************************************/
+ */
 package com.fortify.cli.ssc.plugin.helper;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -41,11 +41,11 @@ public final class SSCPluginStateHelper {
     @Data 
     @Reflectable @NoArgsConstructor
     private static final class PluginIdsData {
-        private int[] pluginIds = {};
+        private long[] pluginIds = {};
         
         // Even though SSC expects an array of plugin id's, it only accepts a single plugin id
         private PluginIdsData(String pluginId) {
-            this.pluginIds = new int[] {Integer.parseInt(pluginId)};
+            this.pluginIds = new long[] {Long.parseLong(pluginId)};
         }
     }
 }

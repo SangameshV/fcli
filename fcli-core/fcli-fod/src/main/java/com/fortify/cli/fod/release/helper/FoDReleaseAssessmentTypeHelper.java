@@ -1,5 +1,5 @@
-/**
- * Copyright 2023 Open Text.
+/*
+ * Copyright 2021-2026 Open Text.
  *
  * The only warranties for products and services of Open Text
  * and its affiliates and licensors ("Open Text") are as may
@@ -15,10 +15,10 @@ package com.fortify.cli.fod.release.helper;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.Date;
-import java.util.Optional;
+import java.util.function.Predicate;
 
-import org.apache.commons.logging.Log;
-import org.apache.commons.logging.LogFactory;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -35,17 +35,17 @@ import kong.unirest.UnirestInstance;
 import lombok.Getter;
 
 public final class FoDReleaseAssessmentTypeHelper {
-    private static final Log LOG = LogFactory.getLog(FoDReleaseAssessmentTypeHelper.class);
+    private static final Logger LOG = LoggerFactory.getLogger(FoDReleaseAssessmentTypeHelper.class);
     @Getter
     private static final ObjectMapper objectMapper = new ObjectMapper();
     private FoDReleaseAssessmentTypeHelper() {}
 
     public static final FoDReleaseAssessmentTypeDescriptor[] getAssessmentTypes(UnirestInstance unirestInstance,
-                                                                         String relId,
-                                                                         FoDScanType scanType,
-                                                                         FoDEnums.EntitlementFrequencyType entitlementFrequencyType,
-                                                                         Boolean isRemediation,
-                                                                         boolean failIfNotFound) {
+                                                                        String relId,
+                                                                        FoDScanType scanType,
+                                                                        FoDEnums.EntitlementFrequencyType entitlementFrequencyType,
+                                                                        Boolean isRemediation,
+                                                                        boolean failIfNotFound) {
         GetRequest request = unirestInstance.get(FoDUrls.RELEASE + "/assessment-types")
                 .routeParam("relId", relId)
                 .queryString("scanType", scanType.name())
@@ -63,7 +63,7 @@ public final class FoDReleaseAssessmentTypeHelper {
         UnirestInstance unirest, String relId, 
         FoDScanType scanType, EntitlementFrequencyType entFreqType, String assessmentType) {
         // support both assessment type id and name
-        java.util.function.Predicate<FoDReleaseAssessmentTypeDescriptor> predicate;
+        Predicate<FoDReleaseAssessmentTypeDescriptor> predicate;
         try {
             int assessmentTypeId = Integer.parseInt(assessmentType);
             predicate = n -> n.getAssessmentTypeId().equals(assessmentTypeId);
@@ -74,7 +74,7 @@ public final class FoDReleaseAssessmentTypeHelper {
                     unirest, relId, scanType, entFreqType, false, true))
                 .filter(predicate)
                 .findFirst()
-                .orElseThrow(() -> new IllegalArgumentException(
+                .orElseThrow(() -> new FcliSimpleException(
                     "Cannot find appropriate assessment type for specified options."));
     }
 

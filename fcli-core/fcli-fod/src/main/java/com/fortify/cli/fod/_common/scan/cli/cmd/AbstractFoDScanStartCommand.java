@@ -1,5 +1,5 @@
-/*******************************************************************************
- * Copyright 2021, 2023 Open Text.
+/*
+ * Copyright 2021-2026 Open Text.
  *
  * The only warranties for products and services of Open Text
  * and its affiliates and licensors ("Open Text") are as may
@@ -9,8 +9,7 @@
  * liable for technical or editorial errors or omissions contained
  * herein. The information contained herein is subject to change
  * without notice.
- *******************************************************************************/
-
+ */
 package com.fortify.cli.fod._common.scan.cli.cmd;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -43,12 +42,12 @@ public abstract class AbstractFoDScanStartCommand extends AbstractFoDJsonNodeOut
     protected abstract FoDScanDescriptor startScan(UnirestInstance unirest, FoDReleaseDescriptor releaseDescriptor);
 
     @Override
-    public final String getActionCommandResult() {
+    public String getActionCommandResult() {
         return "STARTED";
     }
 
     @Override
-    public final boolean isSingular() {
+    public boolean isSingular() {
         return true;
     }
 }

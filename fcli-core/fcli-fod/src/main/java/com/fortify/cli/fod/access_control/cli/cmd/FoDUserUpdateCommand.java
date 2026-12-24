@@ -1,5 +1,5 @@
-/*******************************************************************************
- * Copyright 2021, 2023 Open Text.
+/*
+ * Copyright 2021-2026 Open Text.
  *
  * The only warranties for products and services of Open Text
  * and its affiliates and licensors ("Open Text") are as may
@@ -9,7 +9,7 @@
  * liable for technical or editorial errors or omissions contained
  * herein. The information contained herein is subject to change
  * without notice.
- *******************************************************************************/
+ */
 package com.fortify.cli.fod.access_control.cli.cmd;
 
 import java.util.ArrayList;
@@ -18,6 +18,8 @@ import org.apache.commons.lang3.StringUtils;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fortify.cli.common.cli.util.CommandGroup;
+import com.fortify.cli.common.log.LogSensitivityLevel;
+import com.fortify.cli.common.log.MaskValue;
 import com.fortify.cli.common.output.cli.mixin.OutputHelperMixins;
 import com.fortify.cli.common.output.transform.IActionCommandResultSupplier;
 import com.fortify.cli.common.output.transform.IRecordTransformer;
@@ -50,6 +52,7 @@ public class FoDUserUpdateCommand extends AbstractFoDJsonNodeOutputCommand imple
     private String lastName;
     @Option(names = {"--phone", "--phone-number"})
     private String phoneNumber;
+    @MaskValue(sensitivity = LogSensitivityLevel.high, description = "USER PASSWORD")
     @Option(names = {"--password"})
     private String password;
     @Option(names = {"--role"})
@@ -73,18 +76,17 @@ public class FoDUserUpdateCommand extends AbstractFoDJsonNodeOutputCommand imple
     public JsonNode getJsonNode(UnirestInstance unirest) {
         validate();
 
-        int roleId = 0;
         FoDUserDescriptor userDescriptor = userResolver.getUserDescriptor(unirest);
-        if (roleNameOrId != null && !roleNameOrId.isEmpty()) {
-            roleId = FoDUserHelper.getRoleId(unirest, roleNameOrId);
-        }
+        int roleId = (roleNameOrId != null && !roleNameOrId.isEmpty())
+                ? Integer.parseInt(FoDUserHelper.getRoleDescriptor(unirest, roleNameOrId).getValue())
+                : userDescriptor.getRoleId();
 
         FoDUserUpdateRequest userUpdateRequest = FoDUserUpdateRequest.builder()
                 .email(StringUtils.isNotBlank(email) ? email : userDescriptor.getEmail())
                 .firstName(StringUtils.isNotBlank(firstName) ? firstName : userDescriptor.getFirstName())
                 .lastName(StringUtils.isNotBlank(lastName) ? lastName : userDescriptor.getLastName())
                 .phoneNumber(StringUtils.isNotBlank(phoneNumber) ? phoneNumber : userDescriptor.getPhoneNumber())
-                .roleId(roleId > 0 ? roleId : userDescriptor.getRoleId())
+                .roleId(roleId)
                 .passwordNeverExpires(passwordNeverExpires)
                 .isSuspended(isSuspended)
                 .mustChange(mustChange).build();

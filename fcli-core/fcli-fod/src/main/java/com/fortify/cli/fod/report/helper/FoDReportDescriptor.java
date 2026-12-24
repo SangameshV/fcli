@@ -1,5 +1,5 @@
-/*******************************************************************************
- * Copyright 2021, 2023 Open Text.
+/*
+ * Copyright 2021-2026 Open Text.
  *
  * The only warranties for products and services of Open Text
  * and its affiliates and licensors ("Open Text") are as may
@@ -9,7 +9,7 @@
  * liable for technical or editorial errors or omissions contained
  * herein. The information contained herein is subject to change
  * without notice.
- *******************************************************************************/
+ */
 package com.fortify.cli.fod.report.helper;
 
 import com.formkiq.graalvm.annotations.Reflectable;
@@ -22,7 +22,7 @@ import lombok.NoArgsConstructor;
 @Reflectable @NoArgsConstructor
 @Data @EqualsAndHashCode(callSuper = true)
 public class FoDReportDescriptor extends JsonNodeHolder {
-    private Integer reportId;
+    private Long reportId;
     private String reportName;
     private String reportNotes;
     private Integer reportStatusTypeId;
@@ -32,7 +32,7 @@ public class FoDReportDescriptor extends JsonNodeHolder {
     private String customReportTypeName;
     private Boolean isReceived;
     private String language;
-    private Integer applicationId;
-    private Integer releaseId;
-    private Integer userId;
+    private Long applicationId;
+    private Long releaseId;
+    private Long userId;
 }

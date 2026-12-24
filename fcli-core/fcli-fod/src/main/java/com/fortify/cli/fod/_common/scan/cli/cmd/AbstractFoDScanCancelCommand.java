@@ -1,5 +1,5 @@
-/*******************************************************************************
- * Copyright 2021, 2023 Open Text.
+/*
+ * Copyright 2021-2026 Open Text.
  *
  * The only warranties for products and services of Open Text
  * and its affiliates and licensors ("Open Text") are as may
@@ -9,17 +9,16 @@
  * liable for technical or editorial errors or omissions contained
  * herein. The information contained herein is subject to change
  * without notice.
- *******************************************************************************/
-
+ */
 package com.fortify.cli.fod._common.scan.cli.cmd;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fortify.cli.common.cli.util.CommandGroup;
 import com.fortify.cli.common.output.transform.IActionCommandResultSupplier;
 import com.fortify.cli.fod._common.output.cli.cmd.AbstractFoDJsonNodeOutputCommand;
-import com.fortify.cli.fod._common.rest.FoDUrls;
 import com.fortify.cli.fod._common.scan.cli.mixin.FoDScanResolverMixin;
 import com.fortify.cli.fod._common.scan.helper.FoDScanDescriptor;
+import com.fortify.cli.fod._common.scan.helper.FoDScanHelper;
 import com.fortify.cli.fod._common.scan.helper.FoDScanType;
 
 import kong.unirest.UnirestInstance;
@@ -32,9 +31,9 @@ public abstract class AbstractFoDScanCancelCommand extends AbstractFoDJsonNodeOu
     @Override
     public final JsonNode getJsonNode(UnirestInstance unirest) {
         FoDScanDescriptor descriptor = scanResolver.getScanDescriptor(unirest, getScanType());
-        unirest.post(FoDUrls.RELEASE + "/scans/{scanId}/cancel-scan")
-                .routeParam("relId", String.valueOf(descriptor.getReleaseId()))
-                .routeParam("scanId", String.valueOf(descriptor.getScanId()));
+        FoDScanHelper.cancelScan(unirest,
+                String.valueOf(descriptor.getReleaseId()),
+                String.valueOf(descriptor.getScanId()));
         return descriptor.asJsonNode();
     }
     

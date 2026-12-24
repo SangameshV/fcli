@@ -1,5 +1,5 @@
-/*******************************************************************************
- * Copyright 2021, 2023 Open Text.
+/*
+ * Copyright 2021-2026 Open Text.
  *
  * The only warranties for products and services of Open Text
  * and its affiliates and licensors ("Open Text") are as may
@@ -9,7 +9,7 @@
  * liable for technical or editorial errors or omissions contained
  * herein. The information contained herein is subject to change
  * without notice.
- *******************************************************************************/
+ */
 package com.fortify.cli.fod.app.helper;
 
 import java.util.ArrayList;
@@ -50,7 +50,7 @@ public class FoDAppHelper {
         GetRequest request = unirest.get(FoDUrls.APPLICATIONS);
         JsonNode result = null;
         try {
-            int appId = Integer.parseInt(appNameOrId);
+            long appId = Long.parseLong(appNameOrId);
             result = FoDDataHelper.findUnique(request, String.format("applicationId:%d", appId));
         } catch (NumberFormatException nfe) {
             result = FoDDataHelper.findUnique(request, String.format("applicationName:%s", appNameOrId));
@@ -68,7 +68,7 @@ public class FoDAppHelper {
     }
 
     public static final FoDAppDescriptor updateApp(UnirestInstance unirest, String appId,
-                                                   FoDAppUpdateRequest appUpdateRequest) {
+                                                FoDAppUpdateRequest appUpdateRequest) {
         ObjectNode body = objectMapper.valueToTree(appUpdateRequest);
         unirest.put(FoDUrls.APPLICATION)
                 .routeParam("appId", appId)

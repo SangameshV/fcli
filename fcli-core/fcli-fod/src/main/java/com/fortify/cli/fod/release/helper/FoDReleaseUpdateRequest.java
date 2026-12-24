@@ -1,5 +1,5 @@
-/*******************************************************************************
- * Copyright 2021, 2023 Open Text.
+/*
+ * Copyright 2021-2026 Open Text.
  *
  * The only warranties for products and services of Open Text
  * and its affiliates and licensors ("Open Text") are as may
@@ -9,7 +9,7 @@
  * liable for technical or editorial errors or omissions contained
  * herein. The information contained herein is subject to change
  * without notice.
- *******************************************************************************/
+ */
 package com.fortify.cli.fod.release.helper;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -27,7 +27,7 @@ public class FoDReleaseUpdateRequest {
     private String releaseName;
     private String releaseDescription;
     private String sdlcStatusType;
-    private Integer ownerId;
+    private Long ownerId;
     private String microserviceId;
     private JsonNode attributes;
 }

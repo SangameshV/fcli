@@ -1,3 +1,15 @@
+/*
+ * Copyright 2021-2026 Open Text.
+ *
+ * The only warranties for products and services of Open Text
+ * and its affiliates and licensors ("Open Text") are as may
+ * be set forth in the express warranty statements accompanying
+ * such products and services. Nothing herein should be construed
+ * as constituting an additional warranty. Open Text shall not be
+ * liable for technical or editorial errors or omissions contained
+ * herein. The information contained herein is subject to change
+ * without notice.
+ */
 package com.fortify.cli.aviator._common.util;
 
 import java.io.IOException;
@@ -26,7 +38,7 @@ public final class AviatorJwtUtils {
         try {
             String[] chunks = token.split("\\.");
             if (chunks.length < 2) {
-                throw new IllegalArgumentException(String.format("Invalid token structure: expected at least 2 parts, but found %d.", chunks.length));
+                throw new AviatorSimpleException(String.format("Invalid token structure: expected at least 2 parts, but found %d.", chunks.length));
             }
 
             Base64.Decoder decoder = Base64.getUrlDecoder();
@@ -34,13 +46,13 @@ public final class AviatorJwtUtils {
             try {
                 payloadJson = new String(decoder.decode(chunks[1]));
             } catch (IllegalArgumentException e) {
-                throw new IllegalArgumentException("The token's payload is not valid Base64URL.", e);
+                throw new AviatorSimpleException("The token's payload is not valid Base64URL.", e);
             }
 
             try {
                 return objectMapper.readTree(payloadJson);
             } catch (IOException e) {
-                throw new IllegalArgumentException("The token's payload is not valid JSON.", e);
+                throw new AviatorSimpleException("The token's payload is not valid JSON.", e);
             }
         } catch (IllegalArgumentException e) {
             throw new AviatorSimpleException("Invalid JWT token: failed to parse payload JSON.", e);

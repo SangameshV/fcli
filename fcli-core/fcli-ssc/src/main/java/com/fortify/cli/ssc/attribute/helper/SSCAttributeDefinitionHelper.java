@@ -1,15 +1,15 @@
-/*******************************************************************************
- * Copyright 2021, 2023 Open Text.
+/*
+ * Copyright 2021-2026 Open Text.
  *
- * The only warranties for products and services of Open Text 
- * and its affiliates and licensors ("Open Text") are as may 
- * be set forth in the express warranty statements accompanying 
- * such products and services. Nothing herein should be construed 
- * as constituting an additional warranty. Open Text shall not be 
- * liable for technical or editorial errors or omissions contained 
- * herein. The information contained herein is subject to change 
+ * The only warranties for products and services of Open Text
+ * and its affiliates and licensors ("Open Text") are as may
+ * be set forth in the express warranty statements accompanying
+ * such products and services. Nothing herein should be construed
+ * as constituting an additional warranty. Open Text shall not be
+ * liable for technical or editorial errors or omissions contained
+ * herein. The information contained herein is subject to change
  * without notice.
- *******************************************************************************/
+ */
 package com.fortify.cli.ssc.attribute.helper;
 
 import java.util.Collections;
@@ -40,6 +40,7 @@ import lombok.Getter;
  */
 // TODO Properly embed option handling/retrieval in SSCAttributeDefinitionDescriptor
 public final class SSCAttributeDefinitionHelper {
+    private static final String EXTRA_ATTRIBUTE_CATEGORIES = "SCANCENTRAL_DAST";
     private final Set<String> attrDuplicateNames = new HashSet<>();
     private final Set<SSCAttributeDefinitionDescriptor> requiredAttrDefWithoutDefaultValueDescriptors = new HashSet<>();
     private final Map<String, SSCAttributeDefinitionDescriptor> descriptorsById = new HashMap<>();
@@ -70,7 +71,8 @@ public final class SSCAttributeDefinitionHelper {
      * an SSC bulk request.
      */
     public static final HttpRequest<?> getAttributeDefinitionsRequest(UnirestInstance unirest) {
-        return unirest.get("/api/v1/attributeDefinitions?limit=-1&orderby=category,name&fields=id,guid,name,category,type,required,hidden,hasDefault,options");
+        return unirest.get("/api/v1/attributeDefinitions?limit=-1&orderby=category,name&fields=id,guid,name,category,type,required,hidden,hasDefault,options")
+                .queryString("extraCategories", EXTRA_ATTRIBUTE_CATEGORIES);
     }
     
     /**

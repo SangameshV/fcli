@@ -1,15 +1,15 @@
-/*******************************************************************************
- * Copyright 2021, 2023 Open Text.
+/*
+ * Copyright 2021-2026 Open Text.
  *
- * The only warranties for products and services of Open Text 
- * and its affiliates and licensors ("Open Text") are as may 
- * be set forth in the express warranty statements accompanying 
- * such products and services. Nothing herein should be construed 
- * as constituting an additional warranty. Open Text shall not be 
- * liable for technical or editorial errors or omissions contained 
- * herein. The information contained herein is subject to change 
+ * The only warranties for products and services of Open Text
+ * and its affiliates and licensors ("Open Text") are as may
+ * be set forth in the express warranty statements accompanying
+ * such products and services. Nothing herein should be construed
+ * as constituting an additional warranty. Open Text shall not be
+ * liable for technical or editorial errors or omissions contained
+ * herein. The information contained herein is subject to change
  * without notice.
- *******************************************************************************/
+ */
 package com.fortify.cli.ssc._common.rest.ssc;
 
 public class SSCUrls {
@@ -66,6 +66,7 @@ public class SSCUrls {
     public static final String BULK = ApiBase + "/bulk";
     public static final String CLOUD_JOBS = ApiBase + "/cloudjobs";
     public static final String CLOUD_JOBS_ACTION_CANCEL = ApiBase + "/cloudjobs/action/cancel";
+    public static final String CLOUD_JOBS_ACTION_PRIORITIZE_JOB = ApiBase + "/cloudjobs/action/prioritizeJob";
     public static String CLOUD_JOB(String cloudJobId) {
         return String.format(ApiBase + "/cloudjobs/%s", cloudJobId);
     }
@@ -438,6 +439,7 @@ public class SSCUrls {
     public static final String USER_SESSION_INFO = ApiBase + "/userSession/info";
     public static final String USER_SESSION_PREFS = ApiBase + "/userSession/prefs";
     public static final String USER_SESSION_STATE = ApiBase + "/userSession/state";
+    public static final String USER_SESSION_TOKEN_DATA = ApiBase + "/userSession/tokenData";
     public static final String VALIDATE_EQUATION = ApiBase + "/validateEquation";
     public static final String VALIDATE_SEARCH_STRING = ApiBase + "/validateSearchString";
     public static final String VARIABLES = ApiBase + "/variables";

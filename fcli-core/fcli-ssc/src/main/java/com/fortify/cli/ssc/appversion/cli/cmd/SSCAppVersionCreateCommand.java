@@ -1,15 +1,15 @@
-/*******************************************************************************
- * Copyright 2021, 2023 Open Text.
+/*
+ * Copyright 2021-2026 Open Text.
  *
- * The only warranties for products and services of Open Text 
- * and its affiliates and licensors ("Open Text") are as may 
- * be set forth in the express warranty statements accompanying 
- * such products and services. Nothing herein should be construed 
- * as constituting an additional warranty. Open Text shall not be 
- * liable for technical or editorial errors or omissions contained 
- * herein. The information contained herein is subject to change 
+ * The only warranties for products and services of Open Text
+ * and its affiliates and licensors ("Open Text") are as may
+ * be set forth in the express warranty statements accompanying
+ * such products and services. Nothing herein should be construed
+ * as constituting an additional warranty. Open Text shall not be
+ * liable for technical or editorial errors or omissions contained
+ * herein. The information contained herein is subject to change
  * without notice.
- *******************************************************************************/
+ */
 package com.fortify.cli.ssc.appversion.cli.cmd;
 
 import java.util.ArrayList;
@@ -25,6 +25,7 @@ import org.apache.commons.lang3.StringUtils;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.fortify.cli.common.cli.mixin.CommonOptionMixins;
 import com.fortify.cli.common.exception.FcliSimpleException;
 import com.fortify.cli.common.json.JsonHelper;
 import com.fortify.cli.common.output.cli.mixin.OutputHelperMixins;
@@ -43,12 +44,14 @@ import com.fortify.cli.ssc.appversion.cli.mixin.SSCAppVersionCopyFromMixin;
 import com.fortify.cli.ssc.appversion.cli.mixin.SSCAppVersionCopyFromMixin.SSCAppVersionCopyFromDescriptor;
 import com.fortify.cli.ssc.appversion.cli.mixin.SSCAppVersionCopyFromMixin.SSCAppVersionCopyOption;
 import com.fortify.cli.ssc.appversion.helper.SSCAppAndVersionNameDescriptor;
+import com.fortify.cli.ssc.appversion.helper.SSCAppVersionCustomTagUpdater;
 import com.fortify.cli.ssc.appversion.helper.SSCAppVersionDescriptor;
 import com.fortify.cli.ssc.appversion.helper.SSCAppVersionHelper;
 import com.fortify.cli.ssc.attribute.cli.mixin.SSCAttributeUpdateMixin;
 import com.fortify.cli.ssc.attribute.helper.SSCAttributeUpdateBuilder;
-import com.fortify.cli.ssc.issue.cli.mixin.SSCIssueTemplateResolverMixin;
-import com.fortify.cli.ssc.issue.helper.SSCIssueTemplateHelper;
+import com.fortify.cli.ssc.custom_tag.cli.mixin.SSCCustomTagAddRemoveMixin;
+import com.fortify.cli.ssc.issue_template.cli.mixin.SSCIssueTemplateResolverMixin;
+import com.fortify.cli.ssc.issue_template.helper.SSCIssueTemplateHelper;
 
 import kong.unirest.HttpRequest;
 import kong.unirest.UnirestInstance;
@@ -66,18 +69,19 @@ public class SSCAppVersionCreateCommand extends AbstractSSCJsonNodeOutputCommand
     @Mixin private SSCAttributeUpdateMixin.OptionalAttrOption attrUpdateMixin;
     @Mixin private SSCAppVersionUserMixin.OptionalUserAddOption userAddMixin;
     @Mixin private SSCAppVersionCopyFromMixin copyFromMixin;
+    @Mixin private SSCCustomTagAddRemoveMixin.OptionalTagAddOption tagAddMixin;
+    @Mixin private SSCCustomTagAddRemoveMixin.OptionalTagRemoveOption tagRemoveMixin;
+    @Mixin private CommonOptionMixins.SkipIfExistsOption skipIfExistsOption;
+    @Mixin private CommonOptionMixins.AutoRequiredAttrsOption autoRequiredAttrsOption;
+
     @Option(names={"--description","-d"}, required = false)
     private String description;
     @Option(names={"--active"}, required = false, defaultValue="true", arity="1")
     private boolean active;
-    @Option(names={"--auto-required-attrs"}, required = false)
-    private boolean autoRequiredAttrs = false;
-    @Option(names={"--skip-if-exists"}, required = false)
-    private boolean skipIfExists = false;
 
     @Override
     public JsonNode getJsonNode(UnirestInstance unirest) {
-        if ( skipIfExists ) {
+        if ( skipIfExistsOption.isSkipIfExists() ) {
             var existingDescriptor = SSCAppVersionHelper.getOptionalAppVersionFromAppAndVersionName(unirest, sscAppAndVersionNameResolver.getAppAndVersionNameDescriptor());
             if ( existingDescriptor!=null ) { return existingDescriptor.asObjectNode().put(IActionCommandResultSupplier.actionFieldName, "SKIPPED_EXISTING"); }
         }
@@ -95,7 +99,14 @@ public class SSCAppVersionCreateCommand extends AbstractSSCJsonNodeOutputCommand
             .request("copyState", buildCopyStateRequest(unirest, descriptor, copyFromDescriptor))
             .request("updatedVersion", unirest.get(SSCUrls.PROJECT_VERSION(descriptor.getVersionId())))
             .execute(unirest);
-        return bulkResponse.body("updatedVersion");
+        JsonNode updatedVersion = bulkResponse.body("updatedVersion");
+        // Perform custom tag update AFTER commit/copy to ensure we see final server-assigned tags
+        HttpRequest<?> customTagUpdate = buildPostCommitCustomTagUpdateRequest(unirest, copyFromDescriptor, descriptor);
+        if ( customTagUpdate!=null ) {
+            customTagUpdate.asObject(JsonNode.class).getBody(); // execute, no need to interpret body
+            updatedVersion = unirest.get(SSCUrls.PROJECT_VERSION(descriptor.getVersionId())).asObject(JsonNode.class).getBody().get("data");
+        }
+        return updatedVersion;
     }
 
     @Override
@@ -139,7 +150,7 @@ public class SSCAppVersionCreateCommand extends AbstractSSCJsonNodeOutputCommand
         return new SSCAttributeUpdateBuilder(unirest)
                 .add(getAttributesFromSource(unirest, copyFromDescriptor))
                 .add(attrUpdateMixin.getAttributes())
-                .addRequiredAttrs(autoRequiredAttrs)
+                .addRequiredAttrs(autoRequiredAttrsOption.isAutoRequiredAttrs())
                 .checkRequiredAttrs(true)
                 .prepareAndCheckRequest();
     }
@@ -197,9 +208,9 @@ public class SSCAppVersionCreateCommand extends AbstractSSCJsonNodeOutputCommand
         if ( StringUtils.isBlank(issueTemplateNameOrId) && copyFromDescriptor.isCopyRequested() ) {
             issueTemplateNameOrId = copyFromDescriptor.getAppVersionDescriptor().getIssueTemplateId();
         }
-        var issueTemplateDescriptor = new SSCIssueTemplateHelper(unirest).getIssueTemplateDescriptorOrDefault(issueTemplateNameOrId);
+        var issueTemplateDescriptor = new SSCIssueTemplateHelper(unirest).getIssueTemplateDescriptorOrDefaultorInUse(issueTemplateNameOrId);
         if ( issueTemplateDescriptor==null ) {
-            throw new FcliSimpleException("--issue-template is required, as no default template is configured on SSC");
+            throw new FcliSimpleException("--issue-template is required, as no default template or single In-Use template is configured on SSC");
         }
         return issueTemplateDescriptor.getId();
     }
@@ -250,4 +261,8 @@ public class SSCAppVersionCreateCommand extends AbstractSSCJsonNodeOutputCommand
                 .put("previousProjectVersionId", copyFrom.getVersionId());
     }
 
+    private HttpRequest<?> buildPostCommitCustomTagUpdateRequest(UnirestInstance unirest, SSCAppVersionCopyFromDescriptor copyFromDescriptor, SSCAppVersionDescriptor descriptor) {
+        return new SSCAppVersionCustomTagUpdater(unirest)
+                .buildRequest(descriptor.getVersionId(), tagAddMixin.getTagSpecs(), tagRemoveMixin.getTagSpecs());
+    }
 }

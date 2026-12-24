@@ -1,5 +1,5 @@
-/*******************************************************************************
- * Copyright 2021, 2023 Open Text.
+/*
+ * Copyright 2021-2026 Open Text.
  *
  * The only warranties for products and services of Open Text
  * and its affiliates and licensors ("Open Text") are as may
@@ -9,7 +9,7 @@
  * liable for technical or editorial errors or omissions contained
  * herein. The information contained herein is subject to change
  * without notice.
- *******************************************************************************/
+ */
 package com.fortify.cli.fod.report.helper;
 
 import com.formkiq.graalvm.annotations.Reflectable;
@@ -23,9 +23,9 @@ import lombok.ToString;
 @Reflectable @NoArgsConstructor @AllArgsConstructor
 @Getter @ToString @Builder
 public class FoDReportCreateRequest {
-    private Integer applicationId;
-    private Integer releaseId;
-    private Integer reportTemplateTypeId;
+    private Long applicationId;
+    private Long releaseId;
+    private Long reportTemplateTypeId;
     private String reportName;
     private String reportFormat;
     private String notes;

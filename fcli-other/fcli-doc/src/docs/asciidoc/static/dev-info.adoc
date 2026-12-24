@@ -4,48 +4,203 @@ The following sections provide information that may be useful for developers of 
 
 == Branches
 
-The `develop` branch is our primary branch for active fcli development. In general, new features/fixes/... should be developed in a dedicated branch or fcli fork, and eventually merged into the `develop` branch by raising a Pull Request. 
+The `dev/v3.x` branch is our primary branch for active fcli development. In general, new features/fixes/... should be developed in a dedicated branch or fcli fork, and eventually merged into the `dev/v3.x` branch by raising a Pull Request. 
 
-Once we are ready for releasing a new fcli version, the `develop` branch will be merged into the `main` branch, which, based on conventional commit messages (see next section) will result in a release PR to be automatically raised; merging this PR will automatically build the fcli release version and publish the various release artifacts. Once release, the `main` branch needs to be merged back into the `develop` branch to apply changelog and version updates. 
+Once we are ready for releasing a new fcli version, the `rel/v3.x` branch is fast-forwarded to the current `dev/v3.x` head, which, based on the conventional commit messages generated when merging PRs (see next section), results in a release PR being raised automatically; publishing this release PR builds the fcli release version and publishes the various release artifacts. Immediately after the GitHub release has been created, the release commit is automatically brought into `dev/v3.x` (fast-forward, or a merge commit if `dev/v3.x` has moved on) to apply changelog and version updates. All of this is handled by GitHub workflows; see link:#_release_process[Release Process].
 
-In some cases, the process above may require a rewrite of the commit history on the `develop` branch, as we may have a need to rewrite some commit messages to generate proper release notes. So, after an fcli release, you should always update/replace any branches/forks/local copies to apply the new commit history to avoid issues when merging new changes.
+As both `dev/v3.x` and `rel/v3.x` only move forward through these workflows, there's no need to rewrite commit history; changelog entries are fixed by the time a PR is merged.
 
-In general, the `main` branch shouldn't be touched (other than as described above), except if we need to apply some (relatively urgent) bug fix at a time when the `develop` branch is not yet ready for release. In general, this is only applicable if we've already merged some features to the `develop` branch that still need more work before final release.
+Changes are never merged into the `rel/v3.x` branch directly; the PR merge workflow only merges PRs targeting `dev/v3.x`. If an urgent bug fix needs to be released while `dev/v3.x` contains unreleased features that aren't ready for release yet, an admin needs to handle this manually, for example by temporarily reverting those features on `dev/v3.x`.
+
+The older `dev/v2.x`, `rel/v2.x` and `rel/v1.x` branches are archived and read-only; active development and releases use the v3 branches above. Their workflow definitions have been removed, and an active ruleset blocks all updates, including PR merges. An administrator would need to disable the ruleset before updating one of these branches. The prior branch contents are preserved by the `v2.12.3` and `v1.3.3` release tags.
 
 Apart from the branches listed above, there's also a `gh-pages` branch that is used to publish documentation to https://fortify.github.io/fcli. Most of the files in this branch are either static or automatically generated during fcli builds, so other than changing documentation structure or performing cleanup (like removing documentation for outdated fcli versions), in general this branch shouldn't be touched.
 
+== Certificate Distrust Policy
+
+Certificate-verified connections using fcli's trust manager apply a mandatory, offline CA-key distrust policy in both JAR and native distributions. The policy covers CVE-2026-91403 and CVE-2026-114820 and cannot be overridden by configuring a custom trust store, OS trust or trusted URLs. External tools have their own TLS configuration, and disabling certificate verification bypasses this protection.
+
+The policy is maintained in `fcli-core/fcli-common-core/src/main/resources/com/fortify/cli/common/http/ssl/trust/distrusted-keys.txt`. Each non-comment line contains `algorithm|base64 DER SubjectPublicKeyInfo|CA subject DN|reason/advisory`. Entries identify public keys, not aliases or certificate fingerprints, so cross-signed and reissued certificates using the same key are covered. Verify new keys against authoritative sources and update the independently recorded fingerprint assertions in `CertificateDistrustPolicyTest`.
+
+The trust manager removes prohibited trust anchors from every trust source, applies a veto before trying delegates, and adds a PKIX path checker for intermediates discovered during path building. Directly trusted certificates signed by a listed issuer are also excluded when the issuer name and signature match. Each original trust manager is retained and paired with an additional policy-constrained PKIX validator using its filtered trusted certificates. Both must accept through the same trust source, preserving the original manager's restrictions and socket/engine context. The additional validator cannot override an original rejection, but may reject unusual provider-specific chains that standard PKIX cannot validate. Java's generic trust-manager API does not expose the original accepted path; the checks establish original acceptance plus the existence of a policy-compliant path, not inspection of that internal path. Original revocation behavior is retained; the additional validator follows `com.sun.net.ssl.checkRevocation`.
+
+Full certificate-verified TLS handshakes perform original validation followed by additional PKIX validation; existing connections have no per-request policy overhead. Additional path-building or revocation activity can occur depending on Java configuration. No policy-specific online revocation service is introduced.
+
+CI runs the same policy implementation as a Java source-file program to remove prohibited certificates from each native-image builder's `cacerts` before compilation. This additionally cleans the embedded default trust store. The build verifies the saved store and fails rather than publishing an empty store or ignoring an invalid policy. Updating the policy requires rebuilding and redistributing fcli, and long-running processes should be restarted to close existing connections and TLS sessions.
+
+Run the common-core unit/TLS tests and `ConfigCertificateDistrustSpec` when changing the policy or enforcement. The functional spec uses a local HTTPS server, unrelated generated test keys, and an intentionally invalid extra certificate carrying a public distrusted key; it never uses compromised private keys or external revocation services. It verifies successful trusted connections, explicit rejection before any HTTP request, and rejection of trusted-URL imports. The normal release verification matrix runs this spec for JAR/native distributions on Linux, Windows and macOS. Existing FoD/SSC tests provide additional positive regression coverage.
+
 == Conventional Commits & Versioning
 
-=== `main` & `develop` branches
+Versioning and release notes are handled automatically by https://github.com/googleapis/release-please-action[release-please-action], based on https://www.conventionalcommits.org/[Conventional Commits] in the commit messages on the `rel/v3.x` branch. These commit messages are generated by the `PR merge` workflow when merging a PR into `dev/v3.x`, based on a `changelog` block in the PR description.
 
-Versioning is handled automatically by https://github.com/google-github-actions/release-please-action[release-please-action] based on https://www.conventionalcommits.org/[Conventional Commits]. Every commit to the `+main+` or `+develop+` branch should follow the Conventional Commits convention. Following are some examples; these can be combined in a single commit message (separated by empty lines), or you can have commit messages describing just a single fix or feature.
+=== Changelog block
 
+Every PR targeting `dev/v3.x` must contain exactly one fenced code block with the `changelog` info string in its description, listing one conventional commit entry per line:
+
+[source,markdown]
 ....
-chore: Won't show up in changelog
-
-ci: Change to GitHub Actions workflow; won't show up in changelog
-
-docs: Change to documentation; won't show up in changelog
-
-fix: Some fix (#2)
-
-feat: New feature (#3)
-
-feat!: Some feature that breaks backward compatibility
-
-feat: Some feature
-  BREAKING-CHANGE: No longer supports xyz
+```changelog
+fix: `fcli ssc issue list`: Fix ... (fixes #2)
+fix: SSC `gitlab-sast-report` action: Fix ... (fixes #3)
+feat: Add `fcli fod issue update` command ... (resolves #4)
+feat: `fcli fod issue list`: Add `--app` option to allow for querying issues at application level (resolves #5)
+```
 ....
 
-See the output of `+git log+` to view some sample commit messages. Note that such commit messages should only describe changes since the last fcli release, not changes within the current development release. For example, suppose you've developed a new feature that hasn't been released yet, and then implement some fix for this unreleased feature, you shouldn't use a `fix:` commit message but instead use a `chore:` or similar message. Otherwise, the changelog would contain entries for both the new feature and fixes to that feature, which doesn't make sense.
+The following rules apply; these are checked by the `PR changelog check` workflow on every PR update, and again when merging:
 
-`+release-please-action+` invoked from the GitHub CI workflow generates pull requests containing updated `+CHANGELOG.md+` and `+version.txt+` files based on these commit messages. Merging the pull request will result in a new release version being published by creating a GitHub release describing the changes.
+* The block must contain at least one entry. Entries must have the format `<type>[(scope)]: <description>`, with `<type>` being one of `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `revert` or `deps`.
+* Only entries like `feat:` and `fix:` appear in the release notes. PRs without user-facing changes must still describe their changes, using types like `chore:`, `ci:`, `docs:` or `test:`.
+* Breaking change markers (`feat!:`, `BREAKING CHANGE`), `Release-As` and release-please override markers (`BEGIN_COMMIT_OVERRIDE`) are not allowed; such changes require an admin to handle the release manually.
+* Empty lines and lines starting with `#` are ignored, allowing for instructions in the PR template.
 
-=== Feature & other branches
+Entries usually list the fcli command and any options that were added/removed/changed in literal blocks (back quotes), and include the associated GitHub issue number to allow the issue to be automatically closed when the PR is merged. If an existing command was updated, we first list the command name (may include wild cards, like `+`fcli fod issue *`+`), followed by a colon, followed by the description. If a command was added/removed, we prefix the command name with Add/Remove. This allows for nice (alphabetical) ordering of release note entries.
 
-In general, you can use the same commit messages as described above. However, especially when implementing a larger feature that may undergo some changes before being released, it maybe be better to use `proposed-feat:` instead, to avoid having to fix commit messages if the initial feature description no longer matches the feature that's eventually being released.
+Entries should only describe changes since the last fcli release, not changes within the current development release. For example, if you implement a fix for a feature that hasn't been released yet, you shouldn't use a `fix:` entry but instead use a `chore:` or similar entry. Otherwise, the changelog would contain entries for both the new feature and fixes to that feature, which doesn't make sense.
 
-As an example, we've had several occasions where we initially wrote a commit message like `feat: Add 'fcli ssc new-entity' commands to ...`, but before release decided to rename this entity or combine with another entity, causing the previous commit message to be outdated as instead we now should have a commit message `feat: Add 'fcli ssc renamed-entity' commands to ...`.
+Commit messages on PR branches and forks don't matter, as PRs into `dev/v3.x` are always squash-merged. The squash commit gets the subject `chore: <PR title> (#<PR number>)` (with any conventional commit prefix removed from the PR title), followed by the changelog block entries, separated by empty lines as required by release-please. For example, the first entry above would appear in the release notes as `` `fcli ssc issue list`: Fix ... (fixes #2) ([abc1234](...)) ``, linking to the squash commit.
+
+Once a PR has been merged, its changelog entries are fixed; editing the PR description afterwards has no effect. Incorrect entries can be corrected after the release, by updating `CHANGELOG.md` through a regular PR (`docs:` entry) and editing the GitHub release notes. Missing entries can be added to the changelog block of any subsequent PR.
+
+=== Merging PRs
+
+PRs are merged by the `PR merge` workflow, triggered by commenting `/merge` on the PR (requires write access). The workflow uses a GitHub App token, such that the merge triggers the regular push workflows. It refuses to merge, explaining why in a PR comment, if:
+
+* The changelog block is missing (for PRs into `dev/v3.x`) or invalid.
+* The PR has merge conflicts or is otherwise not mergeable.
+* No user with write access has approved the current PR head through a GitHub review or a `<!-- pr-reviewed: <full head commit sha> -->` review marker comment. The marker allows PRs to be marked as reviewed by their own authors or by AI-assisted reviews, which can't approve PRs.
+* A user with write access has an active request for changes. An approval or review marker from another user does not override it.
+* Any `pull_request` workflow failed on the PR head commit, or the `PR changelog check` didn't run. Pending workflows are awaited for up to an hour; if the PR gets updated in the meantime, the merge is refused.
+* For PRs into `dev/v3.x`, a release is in progress, i.e., a release PR is open or `rel/v3.x` contains commits that haven't been synchronized to `dev/v3.x` yet. Merging into `dev/v3.x` at that time would require a merge commit to bring the release into `dev/v3.x`, rather than a fast-forward.
+
+Admins can comment `/merge force` to merge despite review, workflow and release-in-progress failures; these are listed as warnings in the merge comment. A valid changelog block is always required. The workflow can also be run manually from the Actions tab.
+
+Fork PRs don't run functional tests, as GitHub doesn't provide the necessary permissions for fork PRs. These are run once the PR has been merged, and must pass before the next release.
+
+Admins can still merge PRs manually or push directly to `dev/v3.x`, bypassing the repository rules. The `Changelog guard` workflow validates every commit pushed to `dev/v3.x`, failing if a commit isn't a squash merge of a PR with a properly formatted commit message. Such commits also block the next release unless an admin provides an override reason. For manual squash merges, use the commit subject and body as described in the previous section.
+
+=== Feature branches
+
+Larger features may be developed on a feature branch like `feat/v3.x/<area>/<release>`, which is eventually merged into `dev/v3.x` through a PR, requiring a changelog block like any other PR. PRs into feature branches are also merged by commenting `/merge`, with the same review and workflow requirements, but without release freeze:
+
+* The changelog block is optional. If it contains any entries, these are used as commit body, as for `dev/v3.x`. Otherwise, the PR description (without the changelog block and HTML comments) is used as commit body.
+* PRs are squash-merged, except for PRs that bring `dev/v3.x` commits into the feature branch, for example to synchronize the feature branch with `dev/v3.x` before merging it. These are merged using a merge commit, as squash-merging would lose the ancestry, causing the same changes to conflict again on every subsequent synchronization. Never squash-merge such PRs manually.
+
+Changelog entries on feature branch PRs don't end up in the release notes directly, as the feature branch PR into `dev/v3.x` is squash-merged with its own changelog block. Still, providing these entries is recommended, as they are used to propose the changelog block for that final PR:
+
+[source,bash]
+----
+GITHUB_REPOSITORY=fortify/fcli python3 .github/scripts/flow.py feature-changelog --head feat/v3.x/<area>/<release>
+----
+
+This lists the changelog entries of all commits on the feature branch that aren't on `dev/v3.x` (skipping commits brought in through merge commits), and the commits that don't have any entries. Consolidate the entries before use; for example, fixes for features introduced on the feature branch should be dropped.
+
+=== Release-please overrides
+
+Release-please replaces the commit message of a merged PR with the contents of a `BEGIN_COMMIT_OVERRIDE` block in the PR description, if present, at the time of every release-please run. As this would allow the release notes to be changed without being visible in the commit history, such blocks are not allowed: the `Changelog override scan` workflow comments on merged PRs if their override block is changed, and fails on the release PR if any PR included in the release contains an override block. Promotion is refused for the same reason.
+
+== Release Process
+
+Releases are fully handled by GitHub workflows, which can be run by any user with write access from the https://github.com/fortify/fcli/actions[Actions] tab, or through the `fcli-release` Copilot skill. Every step verifies the necessary prerequisites; admins can override failed requirements by providing an override reason.
+
+=== Release Process Overview
+
+[ditaa]
+....
+                    Run 'Release: promote'
+                    workflow
+                         |
+                         v
+                    rel/v3.x fast-forwarded
+                    to dev/v3.x head
+                         |
+                         v
+                    Build and release workflow
+                    creates/updates release PR
+                         |
+                         v
+                    Review release PR
+                         |
+                         v
+                    Run 'Release: publish'
+                    workflow
+                         |
+                         v
+                    Release PR merged, draft
+                    release created, release
+                    commit merged into dev/v3.x
+                         |
+                         v
+                    Release artifacts built
+                    and uploaded, release
+                    published (15-45 min)
+....
+
+=== Detailed Release Steps
+
+==== Step 1: Verify dev/v3.x
+
+All features and fixes intended for the release must have been merged into `dev/v3.x`, and both the `Build and release` workflow and the `functional-tests` commit status (set by the `Verify Release` workflow, which is triggered by the build) must have succeeded on the current `dev/v3.x` head. If the last merge only changed documentation, the build workflow won't have run; in that case, run the `Build and release` workflow manually on `dev/v3.x` and wait for the functional tests to complete.
+
+To preview the changelog entries to be released:
+
+....
+git fetch origin
+git log --format=%b origin/rel/v3.x..origin/dev/v3.x | grep -E '^(feat|fix)'
+....
+
+==== Step 2: Promote
+
+Run the `Release: promote` workflow. It verifies that:
+
+* `rel/v3.x` can be fast-forwarded to the `dev/v3.x` head (optionally, specify the expected head commit to avoid releasing commits merged in the meantime).
+* All commits to be released were merged by the `PR merge` workflow (see `Changelog guard` above), and none of the corresponding PRs contain a release-please override.
+* The `Build and release` workflow and the `functional-tests` status succeeded on that commit. Functional tests annotated with `@KnownFlaky` may fail without failing the status; such failures are listed in the status description and as warnings in the `Verify Release` workflow run.
+
+It then fast-forwards `rel/v3.x`, which triggers the `Build and release` workflow on `rel/v3.x`; this workflow immediately creates or updates the release-please PR. From this point, the `PR merge` workflow refuses to merge PRs into `dev/v3.x` until the release has been completed.
+
+==== Step 3: Review the release PR
+
+Review the release PR, particularly the `CHANGELOG.md` changes and new version number. Don't edit or merge this PR manually; if release notes need to be changed, it's generally better to fix them after the release. Alternatively, have an admin merge the necessary changes into `dev/v3.x` using `/merge force` (as a release is in progress), and run the promotion again; release-please then updates the release PR.
+
+==== Step 4: Publish
+
+Run the `Release: publish` workflow. It requires the `Changelog override scan` workflow specifically, and verifies that all `pull_request` workflows on the release PR have succeeded before merging the release PR using a merge commit. The scan checks for overrides since the previous production release tag. The `Build and release` workflow on `rel/v3.x` then:
+
+. Creates a draft GitHub release and tag.
+. Brings the release commit into `dev/v3.x`, applying changelog and version updates. This is a fast-forward if possible. If `dev/v3.x` has moved on in the meantime (for example due to a forced merge), `rel/v3.x` is merged into `dev/v3.x` instead. Release-please stops reading history at the release commit, so it would miss `dev/v3.x` commits that are older than the release commit; the merge commit message repeats their changelog entries so they appear in the next release. On merge conflicts, an issue is opened describing how an admin can merge manually, including the commit message to use.
+. Builds all release artifacts (native binaries, jars, documentation), uploads these to the draft release, and publishes the release.
+
+Native binary builds, especially on macOS, may fail due to GitHub runner availability. In that case, re-run only the failed jobs (`gh run rerun <run-id> --failed`), possibly multiple times; don't re-run the full workflow, as that would no longer detect that a release was created. The release remains a draft until all assets have been uploaded.
+
+==== Step 5: Verify the release
+
+. Verify that the release on https://github.com/fortify/fcli/releases is published (not a draft) and has all expected assets.
+. Verify that `dev/v3.x` contains the release commit, and that no `sync-dev` issue was opened.
+. Update any external documentation or announcements referencing the new version, and monitor GitHub issues for any reports of problems with the release.
+
+=== Troubleshooting
+
+==== Promotion refused
+
+The workflow summary lists all failed requirements:
+
+* Missing workflow results: run the `Build and release` workflow manually on `dev/v3.x`.
+* Failed functional tests: fix the tests or the underlying issue. If a test is known to be flaky for reasons outside of fcli (like test server availability), annotate it with `@KnownFlaky("<reason>")`, which retries the test and reports remaining failures as aborted rather than failed.
+* Invalid commits (for example from manual merges or direct pushes) or release-please overrides: verify that the commit messages/overrides produce correct release notes, and have an admin re-run the promotion with an override reason.
+
+==== Release PR not created
+
+The release PR is created by the `Build and release` workflow on `rel/v3.x`, which doesn't run if all promoted commits only changed ignored paths (like documentation). Run the `Build and release` workflow manually on `rel/v3.x`.
+
+==== Release artifacts missing
+
+If the release is created but remains a draft, check the `Build and release` workflow logs and re-run failed jobs as described above.
+
+==== Manual admin actions
+
+Admins can bypass all of the above by manually pushing to `dev/v3.x` or `rel/v3.x`, or by merging PRs manually. When doing so, make sure that `rel/v3.x` can still be fast-forwarded to `dev/v3.x`, and that commit messages follow the format described in link:#_conventional_commits_versioning[Conventional Commits & Versioning].
 
 
 == Technologies & Frameworks
@@ -100,6 +255,143 @@ In fcli, the following needs to be taken into account to avoid reflection issues
 
 If a command runs fine on a regular JVM but not when running as a native image, then quite likely this is caused by missing reflection configuration which may be fixed by adding the `+@Reflectable+` annotation to the appropriate classes.
 
+=== Logging in native images
+
+Logback loads `DefaultJoranConfigurator` and `BasicConfigurator` reflectively.
+Their no-argument constructors must be registered in
+`fcli-core/fcli-app/src/main/resources/META-INF/native-image/fcli/fcli-app/logback/reflect-config.json`.
+Without these registrations, console warnings may be silently lost even though explicitly configured file logging works.
+After changing logging dependencies or native-image metadata, run the functional tests against a rebuilt native executable,
+including the unsigned-action warning test in `OutputMaskingSpec`, to verify that warnings reach stderr and not stdout.
+
+Logback 1.6.5 also reads `ch/qos/logback/core/logback-core-version.properties` and
+`ch/qos/logback/classic/logback-classic-version.properties` to check version alignment.
+Missing resources can cause an unknown-version warning and dump initialization diagnostics to stdout, corrupting command output.
+These resources must be included through the adjacent `resource-config.json`.
+Run functional tests against the rebuilt executable using `-Dft.fcli=/absolute/path/to/fcli`;
+JVM-only tests cannot validate native-image reflection or resource inclusion.
+
+==== Proposal: Evaluate an alternative logging backend
+
+Logging dependency upgrades have repeatedly caused native-image issues.
+Retain the Logback metadata fix in the short term, but evaluate a backend with upstream-maintained GraalVM support
+in a separate migration. This is a proposal, not a decision to replace Logback.
+Keep SLF4J as the application logging API; existing SLF4J calls, `{}` placeholders, and Lombok
+`@Slf4j` annotations should remain unchanged.
+
+[cols="1,3,3",options="header"]
+|===
+|Backend |Native-image considerations |Fit for fcli
+
+|Keep Logback
+|fcli maintains reflection and resource registrations itself.
+|Lowest immediate risk; does not eliminate ongoing metadata maintenance.
+
+|Log4j 2
+|Since 2.25.0, Log4j Core and official extensions ship GraalVM reachability metadata.
+Custom plugins still require appropriate metadata.
+|Primary candidate to evaluate: supports separate console/file appenders, custom layouts, and programmatic configuration.
+
+|JDK logging (JUL)
+|Supported by GraalVM, but some handlers and formatters still require metadata.
+|Fewer external dependencies, but preserving fcli formatting, masking, and level semantics requires more custom code.
+
+|SLF4J Simple
+|Simpler initialization and configuration surface.
+|Not recommended: its single output target and limited formatting/configuration do not match fcli's console/file requirements.
+|===
+
+See https://logging.apache.org/log4j/2.x/graalvm.html[Log4j's native-image documentation] for its support guarantees and
+remaining configuration requirements. Upstream metadata reduces maintenance; it does not guarantee regression-free upgrades
+or compatibility with fcli's output and masking behavior.
+
+===== Main integration points
+
+The following production Java files are the main backend-specific integration points to assess during a migration.
+Recheck this inventory before implementation.
+
+[cols="2,3",options="header"]
+|===
+|File |Required migration work
+
+|`fcli-app/.../FortifyCLIDynamicInitializer.java`
+|Replace Logback context, appender, encoder, level, and converter registration APIs.
+Preserve CLI-controlled file logging, overwrite behavior, and default console thresholds.
+
+|`fcli-common-action/.../RunBuildTimeFcliAction.java`
+|Replace Logback-specific build-time file logging and its layout.
+
+|`fcli-common-core/.../AbstractRunnableCommand.java`
+|Remove Logback `Level` objects from the CLI `LogLevel` enum; map levels in the backend initialization code.
+Keep existing CLI option names and accepted values.
+
+|`fcli-common-core/.../LogMessageType.java`
+|Decouple message classification from Logback's `ILoggingEvent`, retaining logger-name and formatted-message classification.
+
+|`fcli-common-core/.../LogMessageTypeConverter.java`
+|Port category formatting to the replacement backend's layout/converter mechanism.
+
+|`fcli-common-core/.../MaskingLogMessageConverter.java`
+|Port masked-message formatting while retaining the backend-independent `LogMaskHelper` engine and its masking policies.
+|===
+
+Paths above are relative to `fcli-core`; abbreviated package paths identify the existing classes.
+Migration also requires replacing the backend dependency and configuration, updating native-image metadata,
+and adapting backend-coupled tests, including `AbstractRestCallCommandResponseModesTest` and `FcliTrustManagerTest`.
+For Log4j 2, use the SLF4J 2 provider `log4j-slf4j2-impl`, remove the Logback provider, and avoid conflicting
+reverse bridges such as `log4j-to-slf4j`.
+
+===== Output compatibility and acceptance criteria
+
+The backend change should preserve the existing output contract, rather than adopting backend defaults:
+
+* stdout contains command results only, including tables, JSON, CSV, and RPC output.
+* Default console logging remains message-only WARN/ERROR output on stderr, including existing logger-specific exclusions.
+  For warnings with an exception, show its type and message (including causes) without stack frames; keep full traces in the file log.
+* File logging retains timestamps, thread names, levels, message categories, abbreviated logger names, key/value pairs,
+  masked messages, and exception details.
+* `--log-level` controls the minimum level written to the log file; it does not suppress console WARN/ERROR output.
+  `--log-file` selects the file path, and enables INFO-level file logging when neither `--log-level` nor `--debug` is given.
+  An explicit level without a path writes to `fcli.log` in the current working directory.
+  `--debug` selects TRACE only when no explicit level is supplied, while `--log-level NONE` disables file logging.
+  `--log-mask` continues to control masking for log data.
+* Discarding a corrupt session during an optional lookup emits one WARN with the original exception.
+  A required lookup throws the existing exception instead, without a duplicate warning.
+* Unknown DAST response types and unrecognized audit request IDs emit warnings.
+  Ignored responses do not advance progress, complete pending work, or release request capacity.
+  Known completed duplicates remain at DEBUG.
+
+Console writes and progress rendering share a lock for original stdout and stderr, since both can use the same terminal.
+Blocked original streams can delay progress rendering and console logging.
+Captured and suppressed output bypasses that lock and does not clear unrelated terminal progress.
+Nested progress wrappers retain the original destination.
+Worker warnings borrow the captured execution context only when the worker has no active context.
+Borrowing restores the worker's context stack without closing the command's resources.
+Stderr redirects are thread-local, not part of the execution context.
+Worker warnings preserve an existing worker redirect; otherwise they use the stderr captured by the progress writer.
+
+Masking is the most important migration requirement: port the integration, not just the formatting pattern.
+Compare exception rendering, logger abbreviation, and key/value formatting explicitly; equivalent patterns do not
+guarantee byte-for-byte identical output across backends. In Logback 1.6.5, `%ex{0}` renders exception and cause
+types/messages without stack frames. Log4j Core 2.20.0 interprets `%ex{0}` as no exception output, while `%ex{1}`
+prints only the outer exception type/message; neither is an exact replacement. Configure and test the desired
+console behavior for the chosen backend.
+
+Before accepting a migration, run JVM and rebuilt-native tests covering clean startup, stdout/stderr separation,
+table and structured output, file logging, levels, sensitive-value masking, and exception output.
+Keep this as a separate change from general dependency maintenance so failures can be attributed and reverted independently.
+
+=== Dependency upgrade coordination
+
+Keep `picocli-codegen` aligned with the upstream version on which the picocli fork in `fcli-common-thirdparty` is based.
+Codegen brings its own upstream picocli dependency onto the annotation-processor classpath; upgrading it independently
+can introduce differences between build-time command models and the fork used at runtime.
+
+Coordinate Aviator-specific dependency and protobuf-plugin upgrades with the Aviator maintainers.
+Passing unit tests does not establish compatibility with deployed Aviator servers.
+Shared dependency upgrades can still affect Aviator transitively: inspect Gradle's resolved dependency graph,
+not just the versions declared in the Aviator modules. In particular, Jackson YAML also selects a SnakeYAML version.
+
 == Gradle Wrapper
 
 It is strongly recommended to build this project using the included Gradle Wrapper scripts; using other Gradle versions may result in build errors and other issues.
@@ -111,10 +403,12 @@ The Gradle build uses various helper scripts from https://github.com/fortify/sha
 All commands listed below use Linux/bash notation; adjust accordingly if you are running on a different platform. All commands are to be executed from the main project directory.
 
 * `+./gradlew tasks --all+`: List all available tasks
-* Build: (plugin binary will be stored in `+build/libs+`)
+* `+./gradlew :fcli-core:fcli-app:dependencyUpdates+`: List potential dependency updates for main fcli executable
+* Build: (plugin binary will be stored in `+build/libs+` and or `+build/dist+`)
 ** `+./gradlew clean build+`: Clean and build the project
 ** `+./gradlew build+`: Build the project without cleaning
 ** `+./gradlew dist distThirdParty+`: Build distribution zip and third-party information bundle
+
 
 == Documentation
 
@@ -126,7 +420,7 @@ Most or all of the `+*.md+` and `LICENSE.txt` files located in the repository ro
 
 === User Documentation
 
-User documentation is generated automatically by the `+buildRoot/app/fcli-doc+` project. Part of the documentation consists of manual pages in various formats, generated using picocli. Other user documentation is generated from the `+src/docs/asciidoc+` directory in the before-mentioned project. This consists of static AsciiDoc files, used to generate the top-level contents of the fcli GitHub Pages site, and 'versioned' AsciiDoc files that describe the functionality provided by a particular fcli version.
+User documentation is generated automatically by the `+fcli-other/fcli-doc+` project. Part of the documentation consists of manual pages in various formats, generated using picocli. Other user documentation is generated from the `+src/docs/asciidoc+` directory in the before-mentioned project. This consists of static AsciiDoc files, used to generate the top-level contents of the fcli GitHub Pages site, and 'versioned' AsciiDoc files that describe the functionality provided by a particular fcli version.
 
 Documentation can be generated using the Gradle `distDocs` task, ending up in the `dist` directory of the aforementioned project. The global `dist` task includes the `distDocs` task.
 
@@ -171,47 +465,7 @@ Note that project directory structure may change beteen fcli versions, possibly 
 
 == Code Style & Structure 
 
-=== Coding Conventions
-
-Common Java coding conventions should be used for fcli source code, taking the following into consideration:
-
-* Indentation is done using 4 spaces; fcli source code should not contain tabs.
-* Use of System.out and System.err should be avoided, except for code that explicitly handles output. 
-** Command output should be generated through the output framework provided in the common module.
-** The logging framework should be used for outputting warning messages for example.
-** If you use System.out for debugging, potentially commenting out or removing these statements once done with debugging, consider using the logging framework for debug logging. If you need this information for debugging, it may be useful to permanently have this information included in debug logs.
-* Avoid having commented out source code.
-* Use the 'Organize Imports` feature of the IDE to remove any unused imports.
-* Avoid having unused variables, methods, ...
-* Avoid unsafe type conversions. In particular, when using Jackson for deserializing generic types, use `TypeReference` instead of the generic type class.
-
-=== Package Structure
-
-Most fcli command modules use the package structure described below. Note that there may be slight variations between product-specific modules that interact with a remote system, and fcli-specific modules like `config` and `tool`.
-
-* `com.fortify.cli.<module>` +
-** Root package for the given module
-* `com.fortify.cli.<module>._main.cli.cmd`
-** Contains `<module>Commands` class listing all entity commands for the given module.
-** May contain command implementations that operate at module-level rather than entity-level, like the `ConfigClearCommand`.
-* `com.fortify.cli.<module>.<entity>`
-** Root package for the given module entity
-* `com.fortify.cli.<module>.<entity>.cli`
-** Root package for Picocli-based code, like command implementations and mixins
-* `com.fortify.cli.<module>.<entity>.cli.cmd`
-** Contains the `<module><entity>Commands` class, listing all sub-commands for the given entity
-** Contains the individual entity action command classes
-** Where appropriate, sub-packages may be used to group related action commands
-* `com.fortify.cli.<module>.<entity>.cli.mixin`
-** Contains classes used as Mixin classes, for example defining reusable options and parameters, which may be used by commands in the current entity but also by other entities.
-** May contain classes used as ArgGroups, but these should be used sparingly as noted in link:_arggroup_annotations[ArgGroup Annotations]
-** Usually contains a `<module><entity>ResolverMixin` class, containing inner classes that allow for resolving one or more `<entity>` instances based on command-line options and/or positional parameters. Each inner class name describes the provided functionality, like `RequiredOption`, `OptionalOption`, `RequiredPositionalParameter`, ...
-* `com.fortify.cli.<module>.<entity>.helper`
-** Contains entity-related helper classes, for example for loading entity data, deleting entities, ...
-** Contains `*Descriptor` classes that hold entity-related data
-** Classes in this package should not contain any picocli-related functionality; they should be designed in such a way that they could potentially be used in non-picocli applications
-* `com.fortify.cli.<module>._common.*`
-** Root package for module-specific generic functionality, like connecting to, and authenticating with, the remote system, generic request/response transformations, ... Please see existing modules for example structure and contents.
+See https://github.com/fortify/fcli/blob/dev/v3.x/.github/copilot-instructions.md
 
 == Implementing fcli Commands
 
@@ -266,13 +520,13 @@ public class <Module><Entity><Action>Command extends <SuperClass> implements <Co
 * `<Action>`: Represents the action performed by this command; should be one of the classes in the `[Module]OutputHelperMixins` class, like `Get`, `List`, `Delete`, ... 
 ** Every action should have a corresponding inner class in either the generic `OutputHelperMixins` class, or the module-specific `[Module]OutputHelperMixins` class.
 ** In general, only concrete command implementations should declare references to `*OutputHelperMixins` classes, both in the `@Command` declaration and the `outputHelper` field. Defining an `outputHelper` field in an (abstract) superclass will result in any aliases defined on `*OutputHelperMixins` inner classes not being applied to the concrete command implementations.
-* `<SuperClass>` is usually `Abstract<Module>OutputCommand` or one of its abstract subclasses. Most modules provide `Abstract<Module>JsonNodeOutputCommand` and `Abstract<Module>BaseRequestOutputCommand` as bases classes for commands that generate `JsonNode` or `HttpRequest` instances respectively. Indirectly, virtually all leaf commands should extend from  `AbstractOutputCommand`.
+* `<SuperClass>` is usually `Abstract<Module>OutputCommand` or one of its abstract subclasses. Most modules provide `Abstract<Module>JsonNodeOutputCommand` and `Abstract<Module>BaseRequestOutputCommand` as base classes for commands that generate `JsonNode` or `HttpRequest` instances respectively, but note that this is legacy code; most commands should now extend directly from `Abstract<Module>OutputCommand` and generate an `IObjectNodeProducer` instance through one of the `*Builder` methods defined on `AbstractOutputCommand`, like `simpleObjectNodeProducerBuilder` or `requestObjectNodeProducerBuilder`. Indirectly, virtually all leaf commands should extend from  `AbstractOutputCommand`.
 * `<CommonInterfaces>` is a list of interfaces that define how output is being generated and processed. Following are some commonly used interfaces; see JavaDoc for details on usage:
-** `IBaseRequestSupplier`: Supply a Unirest `HttpRequest` instance for retrieving command output data.
-** `IJsonNodeSupplier`: Supply a `JsonNode` instance representing the command output.
+** `IBaseRequestSupplier` (legacy; use `RequestObjectNodeProducerBuilder` instead): Supply a Unirest `HttpRequest` instance for retrieving command output data.
+** `IJsonNodeSupplier` (legacy; use `SimpleObjectNodeProducerBuilder` instead): Supply a `JsonNode` instance representing the command output.
 ** `IActionCommandResultSupplier`: Supply data for a result column to be included in the output, like `DELETED`, `CREATED`, ...
-** `IInputTransformer`: Allows for transforming the full JSON data before it is being processed for output.
-** `IRecordTransformer`: Allows for transforming individual records before they are being processed for output.
+** `IInputTransformer` (legacy; configure directly on `*ObjectNodeProducerBuilder`): Hook to transform the full JSON data before it is processed. Applied once per input in `AbstractObjectNodeProducer`.
+** `IRecordTransformer` (legacy; configure directly on `*ObjectNodeProducerBuilder`): Hook to transform individual records. Applied to each record in `AbstractObjectNodeProducer`.
 
 Leaf commands in non-product modules usually have a similar structure, but some details may be different. Container commands, i.e. commands that represent `<module>` and `<entity>` have a very different (easier) structure as they don't have any actual functionality associated to them; please refer to existing fcli container commands to serve as an example.
 
@@ -305,6 +559,8 @@ It was decided that `ArgGroup` annotations should be used sparingly (link:https:
 It was decided that every fcli command should have at most one positional parameter definition to specify the primary entity id or name that the command operates on. For example, `<entity> delete` commands can have a positional parameter for specifying the entity name or id to be deleted, usually matching the `<entity>` command group that the command is located at. For example, an `app delete` command would take a positional parameter for identifying the `app` to be deleted. Potentially the positional parameter may be an array or collection, for example if the `app delete` command allows for deleting multiple apps in a single operation.
 
 For everything else, including parent entities, options should be used. As an example, the `fcli ssc appversion-attribute set` command takes the parent entity (application version) as an option named `--appversion`, whereas the attribute names and values to be set are taken as a positional parameter `Map` instance.
+
+For fcli v4.0, we should consider using options only; it's difficult to identify the proper `FCLI_DEFAULT_*` environment variable to use for positional parameters, and it's simpler for both developers (no need to decide between option vs positional parameter) and users (although a bit more typing, users won't need to look up whether a given command accepts positional parameter or option, for example for specifying application version).
 
 === Message Keys
 

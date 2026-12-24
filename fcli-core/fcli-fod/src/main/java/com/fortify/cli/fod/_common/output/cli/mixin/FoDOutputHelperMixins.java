@@ -1,5 +1,5 @@
-/*******************************************************************************
- * Copyright 2021, 2023 Open Text.
+/*
+ * Copyright 2021-2026 Open Text.
  *
  * The only warranties for products and services of Open Text
  * and its affiliates and licensors ("Open Text") are as may
@@ -9,7 +9,7 @@
  * liable for technical or editorial errors or omissions contained
  * herein. The information contained herein is subject to change
  * without notice.
- *******************************************************************************/
+ */
 package com.fortify.cli.fod._common.output.cli.mixin;
 
 import com.fortify.cli.common.output.cli.mixin.IOutputHelper;
@@ -83,6 +83,9 @@ public class FoDOutputHelperMixins {
     @Command(aliases = "import-oss")
     public static class ImportOpenSource extends OutputHelperMixins.TableNoQuery {
         public static final String CMD_NAME = "import-open-source";
+    }
+    public static class ImportSarif extends OutputHelperMixins.TableNoQuery {
+        public static final String CMD_NAME = "import-sarif";
     }
 
     public static class Lookup extends OutputHelperMixins.TableWithQuery {

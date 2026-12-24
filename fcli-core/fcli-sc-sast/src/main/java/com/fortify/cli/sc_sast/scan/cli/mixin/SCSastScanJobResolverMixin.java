@@ -1,15 +1,15 @@
-/*******************************************************************************
- * Copyright 2021, 2023 Open Text.
+/*
+ * Copyright 2021-2026 Open Text.
  *
- * The only warranties for products and services of Open Text 
- * and its affiliates and licensors ("Open Text") are as may 
- * be set forth in the express warranty statements accompanying 
- * such products and services. Nothing herein should be construed 
- * as constituting an additional warranty. Open Text shall not be 
- * liable for technical or editorial errors or omissions contained 
- * herein. The information contained herein is subject to change 
+ * The only warranties for products and services of Open Text
+ * and its affiliates and licensors ("Open Text") are as may
+ * be set forth in the express warranty statements accompanying
+ * such products and services. Nothing herein should be construed
+ * as constituting an additional warranty. Open Text shall not be
+ * liable for technical or editorial errors or omissions contained
+ * herein. The information contained herein is subject to change
  * without notice.
- *******************************************************************************/
+ */
 package com.fortify.cli.sc_sast.scan.cli.mixin;
 
 import java.util.Collection;
@@ -18,6 +18,8 @@ import java.util.stream.Stream;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fortify.cli.common.cli.util.EnvSuffix;
+import com.fortify.cli.common.util.DisableTest;
+import com.fortify.cli.common.util.DisableTest.TestType;
 import com.fortify.cli.sc_sast.scan.helper.SCSastScanJobDescriptor;
 import com.fortify.cli.sc_sast.scan.helper.SCSastScanJobHelper;
 import com.fortify.cli.sc_sast.scan.helper.SCSastScanJobHelper.StatusEndpointVersion;
@@ -60,6 +62,7 @@ public class SCSastScanJobResolverMixin {
     }
     
     public static class PositionalParameter extends AbstractSCSastScanJobResolverMixin {
+        @DisableTest(TestType.ARG_MASK_VALUE) // Identifier, not a secret
         @EnvSuffix("JOB_TOKEN") @Parameters(index = "0", arity = "1", paramLabel="scan-job-token", descriptionKey = "fcli.sc-sast.scan-job.resolver.jobToken")
         @Getter private String scanJobToken;
     }

@@ -1,15 +1,15 @@
-/*******************************************************************************
- * Copyright 2021, 2023 Open Text.
+/*
+ * Copyright 2021-2026 Open Text.
  *
- * The only warranties for products and services of Open Text 
- * and its affiliates and licensors ("Open Text") are as may 
- * be set forth in the express warranty statements accompanying 
- * such products and services. Nothing herein should be construed 
- * as constituting an additional warranty. Open Text shall not be 
- * liable for technical or editorial errors or omissions contained 
- * herein. The information contained herein is subject to change 
+ * The only warranties for products and services of Open Text
+ * and its affiliates and licensors ("Open Text") are as may
+ * be set forth in the express warranty statements accompanying
+ * such products and services. Nothing herein should be construed
+ * as constituting an additional warranty. Open Text shall not be
+ * liable for technical or editorial errors or omissions contained
+ * herein. The information contained herein is subject to change
  * without notice.
- *******************************************************************************/
+ */
 package com.fortify.cli.license.ncd_report.collector;
 
 import com.fortify.cli.license.ncd_report.config.INcdReportRepoSelectorConfig;
@@ -33,5 +33,12 @@ public interface INcdReportRepositoryProcessor {
      * be processed, the given {@link INcdReportBranchCommitGenerator} can be invoked to 
      * generate commit data for every branch in the given repository. 
      */
-    <R extends INcdReportRepositoryDescriptor> void processRepository(INcdReportRepoSelectorConfig repoSelectorConfig, R repoDescriptor, INcdReportBranchCommitGenerator<R> commitGenerator);
+    default <R extends INcdReportRepositoryDescriptor> NcdReportRepositoryProcessingResult processRepository(
+            INcdReportRepoSelectorConfig repoSelectorConfig, R repoDescriptor, INcdReportBranchCommitGenerator<R> commitGenerator)
+    {
+        return processRepository(null, repoSelectorConfig, repoDescriptor, commitGenerator);
+    }
+
+    <R extends INcdReportRepositoryDescriptor> NcdReportRepositoryProcessingResult processRepository(
+            String sourceKey, INcdReportRepoSelectorConfig repoSelectorConfig, R repoDescriptor, INcdReportBranchCommitGenerator<R> commitGenerator);
 }

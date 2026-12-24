@@ -1,5 +1,5 @@
-/*******************************************************************************
- * Copyright 2021, 2023 Open Text.
+/*
+ * Copyright 2021-2026 Open Text.
  *
  * The only warranties for products and services of Open Text
  * and its affiliates and licensors ("Open Text") are as may
@@ -9,7 +9,7 @@
  * liable for technical or editorial errors or omissions contained
  * herein. The information contained herein is subject to change
  * without notice.
- *******************************************************************************/
+ */
 package com.fortify.cli.fod.report.cli.cmd;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -31,6 +31,8 @@ import picocli.CommandLine.Option;
 @Command(name = "list-templates", aliases = "lst") @CommandGroup("report-template")
 public final class FoDReportTemplateListCommand extends AbstractFoDBaseRequestOutputCommand implements IRecordTransformer {
     @Getter @Mixin private FoDOutputHelperMixins.Lookup outputHelper;
+    // FoD does not support paging for this endpoint, so we cannot use the fetch range mixin here
+    //@Mixin private FoDFetchRangeMixin fetchRangeMixin;
 
     @Option(names = {"--group"}, defaultValue = "All")
     FoDReportTemplateGroupType groupType;

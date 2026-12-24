@@ -1,16 +1,15 @@
-/*******************************************************************************
- * Copyright 2021, 2023 Open Text.
+/*
+ * Copyright 2021-2026 Open Text.
  *
- * The only warranties for products and services of Open Text 
- * and its affiliates and licensors ("Open Text") are as may 
- * be set forth in the express warranty statements accompanying 
- * such products and services. Nothing herein should be construed 
- * as constituting an additional warranty. Open Text shall not be 
- * liable for technical or editorial errors or omissions contained 
- * herein. The information contained herein is subject to change 
+ * The only warranties for products and services of Open Text
+ * and its affiliates and licensors ("Open Text") are as may
+ * be set forth in the express warranty statements accompanying
+ * such products and services. Nothing herein should be construed
+ * as constituting an additional warranty. Open Text shall not be
+ * liable for technical or editorial errors or omissions contained
+ * herein. The information contained herein is subject to change
  * without notice.
- *******************************************************************************/
-
+ */
 package com.fortify.cli.fod.microservice.helper;
 
 import java.util.function.Predicate;
@@ -23,8 +22,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fortify.cli.common.exception.FcliSimpleException;
 import com.fortify.cli.common.json.JsonHelper;
 import com.fortify.cli.fod._common.rest.FoDUrls;
+import com.fortify.cli.fod._common.util.FoDEnums;
 import com.fortify.cli.fod.app.helper.FoDAppDescriptor;
 import com.fortify.cli.fod.app.helper.FoDAppHelper;
+import com.fortify.cli.fod.attribute.cli.mixin.FoDAttributeUpdateOptions;
+import com.fortify.cli.fod.attribute.helper.FoDAttributeDefinitionHelper;
 
 import kong.unirest.UnirestInstance;
 
@@ -43,7 +45,7 @@ public class FoDMicroserviceHelper {
             FoDQualifiedMicroserviceNameDescriptor microserviceNameDescriptor, boolean failIfNotFound) {
         var microservices = (ArrayNode)unirest.get(FoDUrls.MICROSERVICES)
                 .routeParam("appId", appDescriptor.getApplicationId())
-                .queryString("includeReleases", "false")
+                .queryString("includeReleases", "true")
                 .asObject(JsonNode.class).getBody().get("items");
         var matching = JsonHelper.stream(microservices)
                 .filter(match(microserviceNameDescriptor))
@@ -92,8 +94,14 @@ public class FoDMicroserviceHelper {
         return getDescriptor(appDescriptor, response, msRequest.getMicroserviceName());
     }
     
-    public static final FoDMicroserviceDescriptor createMicroservice(UnirestInstance unirest, FoDAppDescriptor appDescriptor, String microserviceName) {
-        var request = FoDMicroserviceUpdateRequest.builder().microserviceName(microserviceName).build();
+    public static final FoDMicroserviceDescriptor createMicroservice(UnirestInstance unirest, FoDAppDescriptor appDescriptor,
+                                                                    String microserviceName, FoDAttributeUpdateOptions.OptionalAttrOption msAttrs,
+                                                                    boolean autoRequiredAttrs) {
+        var request = FoDMicroserviceUpdateRequest.builder()
+                .microserviceName(microserviceName)
+                .attributes(new FoDAttributeDefinitionHelper(unirest).buildAttributesNode(FoDEnums.AttributeTypes.Microservice,
+                        msAttrs.getAttributes(), autoRequiredAttrs))
+                .build();
         return createMicroservice(unirest, appDescriptor, request);
     }
 

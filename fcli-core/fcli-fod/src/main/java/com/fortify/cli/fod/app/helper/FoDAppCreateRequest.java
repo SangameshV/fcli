@@ -1,5 +1,5 @@
-/*******************************************************************************
- * Copyright 2021, 2023 Open Text.
+/*
+ * Copyright 2021-2026 Open Text.
  *
  * The only warranties for products and services of Open Text
  * and its affiliates and licensors ("Open Text") are as may
@@ -9,7 +9,7 @@
  * liable for technical or editorial errors or omissions contained
  * herein. The information contained herein is subject to change
  * without notice.
- *******************************************************************************/
+ */
 package com.fortify.cli.fod.app.helper;
 
 import java.util.ArrayList;
@@ -31,10 +31,10 @@ import com.fortify.cli.common.json.JsonHelper;
 import com.fortify.cli.fod._common.util.FoDEnums;
 import com.fortify.cli.fod.access_control.helper.FoDUserGroupHelper;
 import com.fortify.cli.fod.access_control.helper.FoDUserHelper;
-import com.fortify.cli.fod.app.attr.helper.FoDAttributeHelper;
 import com.fortify.cli.fod.app.cli.mixin.FoDAppTypeOptions.FoDAppType;
 import com.fortify.cli.fod.app.cli.mixin.FoDCriticalityTypeOptions.FoDCriticalityType;
 import com.fortify.cli.fod.app.cli.mixin.FoDSdlcStatusTypeOptions.FoDSdlcStatusType;
+import com.fortify.cli.fod.attribute.helper.FoDAttributeDefinitionHelper;
 import com.fortify.cli.fod.release.helper.FoDQualifiedReleaseNameDescriptor;
 
 import kong.unirest.UnirestInstance;
@@ -57,7 +57,7 @@ public class FoDAppCreateRequest {
     private String releaseName;
     private String releaseDescription;
     private String sdlcStatusType;
-    private Integer ownerId;
+    private Long ownerId;
     private String applicationType;
     @Builder.Default private boolean hasMicroservices = false;
     private JsonNode microservices;
@@ -111,7 +111,7 @@ public class FoDAppCreateRequest {
         }
         
         public FoDAppCreateRequestBuilder autoAttributes(UnirestInstance unirest, Map<String, String> attributes, boolean autoRequiredAttrs) {
-            return attributes(FoDAttributeHelper.getAttributesNode(unirest, FoDEnums.AttributeTypes.All, attributes, autoRequiredAttrs));
+            return attributes(new FoDAttributeDefinitionHelper(unirest).buildAttributesNode(FoDEnums.AttributeTypes.All, attributes, autoRequiredAttrs));
         }
         
         public FoDAppCreateRequestBuilder businessCriticality(FoDCriticalityType businessCriticalityType) {
@@ -141,10 +141,10 @@ public class FoDAppCreateRequest {
         }
         
         public FoDAppCreateRequestBuilder owner(UnirestInstance unirest, String owner) {
-            int userId = 0;
+            long userId = 0;
             if (owner == null) return ownerId(null);
             try {
-                userId = Integer.parseInt(owner);
+                userId = Long.parseLong(owner);
             } catch (NumberFormatException nfe) {
                 userId = FoDUserHelper.getUserDescriptor(unirest, owner, true).getUserId();
             }

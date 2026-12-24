@@ -1,15 +1,15 @@
-/*******************************************************************************
- * Copyright 2021, 2023 Open Text.
+/*
+ * Copyright 2021-2026 Open Text.
  *
- * The only warranties for products and services of Open Text 
- * and its affiliates and licensors ("Open Text") are as may 
- * be set forth in the express warranty statements accompanying 
- * such products and services. Nothing herein should be construed 
- * as constituting an additional warranty. Open Text shall not be 
- * liable for technical or editorial errors or omissions contained 
- * herein. The information contained herein is subject to change 
+ * The only warranties for products and services of Open Text
+ * and its affiliates and licensors ("Open Text") are as may
+ * be set forth in the express warranty statements accompanying
+ * such products and services. Nothing herein should be construed
+ * as constituting an additional warranty. Open Text shall not be
+ * liable for technical or editorial errors or omissions contained
+ * herein. The information contained herein is subject to change
  * without notice.
- *******************************************************************************/
+ */
 package com.fortify.cli.tool.sc_client.cli.cmd;
 
 import java.io.File;
@@ -23,17 +23,21 @@ import org.apache.commons.lang3.StringUtils;
 
 import com.fortify.cli.common.crypto.helper.SignatureHelper;
 import com.fortify.cli.common.exception.FcliSimpleException;
+import com.fortify.cli.common.log.LogSensitivityLevel;
+import com.fortify.cli.common.log.MaskValue;
 import com.fortify.cli.common.output.cli.mixin.OutputHelperMixins;
 import com.fortify.cli.common.rest.unirest.UnirestHelper;
+import com.fortify.cli.common.tool.definitions.helper.ToolDefinitionArtifactDescriptor;
+import com.fortify.cli.common.tool.definitions.helper.ToolDefinitionsHelper;
 import com.fortify.cli.common.util.FileUtils;
+import com.fortify.cli.common.util.PlatformHelper;
 import com.fortify.cli.tool._common.cli.cmd.AbstractToolInstallCommand;
+import com.fortify.cli.tool._common.helper.Tool;
 import com.fortify.cli.tool._common.helper.ToolInstaller;
 import com.fortify.cli.tool._common.helper.ToolInstaller.BinScriptType;
 import com.fortify.cli.tool._common.helper.ToolInstaller.DigestMismatchAction;
 import com.fortify.cli.tool._common.helper.ToolInstaller.ToolInstallationResult;
-import com.fortify.cli.tool._common.helper.ToolPlatformHelper;
-import com.fortify.cli.tool.definitions.helper.ToolDefinitionArtifactDescriptor;
-import com.fortify.cli.tool.definitions.helper.ToolDefinitionsHelper;
+import com.fortify.cli.tool._common.helper.ToolJreInstallHelper;
 
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
@@ -45,20 +49,67 @@ import picocli.CommandLine.Option;
 @Command(name = OutputHelperMixins.Install.CMD_NAME)
 public class ToolSCClientInstallCommand extends AbstractToolInstallCommand {
     @Getter @Mixin private OutputHelperMixins.Install outputHelper;
-    @Getter private String toolName = ToolSCClientCommands.TOOL_NAME;
+    @MaskValue(sensitivity = LogSensitivityLevel.high, description = "SC CLIENT AUTH TOKEN")
     @Option(names= {"-t", "--client-auth-token"}) private String clientAuthToken; 
-    @Option(names= {"--with-jre"}) private boolean withJre;
+    @Option(names= {"--with-jre"}, negatable = true) private Boolean withJre;
     @Option(names= {"--jre-platform"}) private String jrePlatform;
+    @Option(names= {"--jre"}) private Path jrePath;
     
     @Override
-    protected String getDefaultArtifactType() {
+    protected final Tool getTool() {
+        return Tool.SC_CLIENT;
+    }
+    
+    @Override
+    protected String getFallbackPlatform() {
         return "java";
+    }
+    
+    @Override
+    protected void configureToolInstallerBuilder(ToolInstaller.ToolInstallerBuilder builder) {
+        // Add pre-install validation for --jre option
+        if (jrePath != null && (Boolean.TRUE.equals(withJre) || StringUtils.isNotBlank(jrePlatform))) {
+            throw new FcliSimpleException("Options --jre and --with-jre/--jre-platform are mutually exclusive");
+        }
     }
     
     @Override @SneakyThrows
     protected void postInstall(ToolInstaller installer, ToolInstallationResult installationResult) {
         updateClientAuthToken(installer.getTargetPath());
-        if ( withJre || StringUtils.isNotBlank(jrePlatform) ) { installJre(installer); }
+        
+        // Determine JRE configuration using generalized helper
+        var jreConfig = ToolJreInstallHelper.JreInstallConfig.builder()
+            .explicitJrePath(jrePath)
+            .requestEmbeddedJre(Boolean.TRUE.equals(withJre) || StringUtils.isNotBlank(jrePlatform))
+            .skipEmbeddedJre(Boolean.FALSE.equals(withJre))
+            .embeddedJrePath(installer.getTargetPath().resolve("jre"))
+            .envVarPrefixes(new String[]{"SC_CLIENT", "SCANCENTRAL"})
+            .versionDescriptor(installer.getVersionDescriptor())
+            .toolName("ScanCentral Client")
+            .build();
+        
+        var jreResult = ToolJreInstallHelper.determineJreConfig(jreConfig);
+        
+        var descriptor = installationResult.getInstallationDescriptor();
+
+        // Install embedded JRE if needed. Perform installation before persisting the descriptor
+        // so we don't save a descriptor that points to a non-existing embedded JRE directory.
+        if (jreResult.isRequiresEmbeddedJreInstall()) {
+            try {
+                installJre(installer);
+            } catch (Exception e) {
+                throw new FcliSimpleException("Failed to install embedded JRE: " + e.getMessage(), e);
+            }
+        }
+
+        // Update installation descriptor with JRE info and persist
+        descriptor.setJreHome(jreResult.getJrePath());
+        descriptor.setJreSource(jreResult.getJreSource());
+        if (jreResult.getJreEnvVarName() != null) {
+            descriptor.setJreEnvVar(jreResult.getJreEnvVarName());
+        }
+        descriptor.save(getTool().getToolName(), installer.getVersionDescriptor());
+        
         installer.installGlobalBinScript(BinScriptType.bash, "scancentral", "bin/scancentral");
         installer.installGlobalBinScript(BinScriptType.bat, "scancentral.bat", "bin/scancentral.bat");
         installer.installGlobalBinScript(BinScriptType.bash, "pwtool", "bin/pwtool");
@@ -77,7 +128,7 @@ public class ToolSCClientInstallCommand extends AbstractToolInstallCommand {
     }
     
     private void installJre(ToolInstaller scClientInstaller) throws IOException {
-        var platform = StringUtils.isNotBlank(jrePlatform) ? jrePlatform : ToolPlatformHelper.getPlatform();
+        var platform = StringUtils.isNotBlank(jrePlatform) ? jrePlatform : PlatformHelper.getPlatform(true);
         new SCClientJREInstaller(scClientInstaller).installJre(platform);
     }
     
@@ -126,9 +177,9 @@ public class ToolSCClientInstallCommand extends AbstractToolInstallCommand {
             Files.createDirectories(targetPath);
             var artifactName = jreArtifactDescriptor.getName();
             if (artifactName.endsWith("gz") || artifactName.endsWith(".tar.gz")) {
-                FileUtils.extractTarGZ(downloadedFile, FileUtils.defaultExtractPathResolver(targetPath, this::rewriteExtractSourcePath));
+                FileUtils.extractTarGZ(downloadedFile, targetPath, this::rewriteExtractSourcePath);
             } else if (artifactName.endsWith("zip")) {
-                FileUtils.extractZip(downloadedFile, FileUtils.defaultExtractPathResolver(targetPath, this::rewriteExtractSourcePath)); 
+                FileUtils.extractZip(downloadedFile, targetPath, this::rewriteExtractSourcePath);
             }
             downloadedFile.delete();
         }

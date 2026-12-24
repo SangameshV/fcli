@@ -1,18 +1,30 @@
-
+/*
+ * Copyright 2021-2026 Open Text.
+ *
+ * The only warranties for products and services of Open Text
+ * and its affiliates and licensors ("Open Text") are as may
+ * be set forth in the express warranty statements accompanying
+ * such products and services. Nothing herein should be construed
+ * as constituting an additional warranty. Open Text shall not be
+ * liable for technical or editorial errors or omissions contained
+ * herein. The information contained herein is subject to change
+ * without notice.
+ */
 package com.fortify.cli.aviator.grpc;
-
-import io.grpc.stub.StreamObserver;
-import lombok.Getter;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 import java.util.Deque;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentLinkedDeque;
-import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.ReentrantLock;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import io.grpc.stub.ClientCallStreamObserver;
+import io.grpc.stub.StreamObserver;
+import lombok.Getter;
 
 /**
  * Thread-safe request handler for gRPC client streams.
@@ -29,6 +41,8 @@ public class RequestHandler<T> {
     private final AtomicBoolean isCompleted;
     private final AtomicBoolean isInitialized;
     private final AtomicInteger pendingRequests;
+    @Getter
+    private final CompletableFuture<Throwable> sendFailure = new CompletableFuture<>();
 
     // Metrics
     private long totalSent = 0;
@@ -85,11 +99,12 @@ public class RequestHandler<T> {
      * Uses a lock to ensure only one thread sends at a time.
      */
     public boolean flush() {
-        if (!isInitialized.get() || !sendLock.tryLock()) {
-            // Stream not ready or another thread is already flushing
+        if (!isInitialized.get()) {
             return true;
         }
-
+        // A concurrent flush may already have observed an empty queue. Wait for it
+        // before reporting that this flush has sent the newly queued request.
+        sendLock.lock();
         try {
             T request;
             while ((request = requestQueue.poll()) != null) {
@@ -108,6 +123,7 @@ public class RequestHandler<T> {
                         return false;
                     }
                 } catch (Exception e) {
+                    sendFailure.complete(e);
                     logger.error("Error sending request on stream {}: {}", streamId, e.getMessage());
                     totalErrors++;
                     return false;
@@ -123,15 +139,25 @@ public class RequestHandler<T> {
      * Complete the stream and send any remaining requests.
      */
     public CompletableFuture<Void> complete() {
-        if (!isCompleted.compareAndSet(false, true)) {
+        if (isCompleted.get()) {
             return CompletableFuture.completedFuture(null);
         }
 
         return CompletableFuture.runAsync(() -> {
             sendLock.lock();
             try {
-                // Flush any remaining requests
-                flush();
+                if (!isCompleted.compareAndSet(false, true)) {
+                    return;
+                }
+
+                T request;
+                while ((request = requestQueue.poll()) != null) {
+                    if (requestObserver != null) {
+                        requestObserver.onNext(request);
+                        totalSent++;
+                        pendingRequests.decrementAndGet();
+                    }
+                }
 
                 // Complete the stream
                 if (requestObserver != null) {
@@ -170,6 +196,37 @@ public class RequestHandler<T> {
     }
 
     /**
+     * Discard pending sends and cancel a failed attempt without flushing or waiting for a send in progress.
+     */
+    public void abort(Throwable error) {
+        if (!isCompleted.compareAndSet(false, true)) {
+            return;
+        }
+        requestQueue.clear();
+        pendingRequests.set(0);
+        if (requestObserver instanceof ClientCallStreamObserver<?> stream) {
+            try {
+                stream.cancel("Stream attempt aborted", error);
+            } catch (Exception e) {
+                logger.debug("Error cancelling stream {}: {}", streamId, e.getMessage());
+            }
+            return;
+        }
+        CompletableFuture.runAsync(() -> {
+            sendLock.lock();
+            try {
+                if (requestObserver != null) {
+                    requestObserver.onError(error);
+                }
+            } catch (Exception e) {
+                logger.debug("Error cancelling stream {}: {}", streamId, e.getMessage());
+            } finally {
+                sendLock.unlock();
+            }
+        });
+    }
+
+    /**
      * Check if the stream is ready to send requests.
      */
     public boolean isReady() {
@@ -181,6 +238,12 @@ public class RequestHandler<T> {
      */
     public boolean isCompleted() {
         return isCompleted.get();
+    }
+
+    /** Stops local sending without waiting for a transport write lock; the caller cancels the RPC. */
+    public void abort() {
+        isCompleted.set(true);
+        requestQueue.clear();
     }
 
     /**

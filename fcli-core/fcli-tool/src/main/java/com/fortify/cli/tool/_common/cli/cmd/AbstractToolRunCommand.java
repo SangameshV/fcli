@@ -1,23 +1,26 @@
-/*******************************************************************************
- * Copyright 2021, 2023 Open Text.
+/*
+ * Copyright 2021-2026 Open Text.
  *
- * The only warranties for products and services of Open Text 
- * and its affiliates and licensors ("Open Text") are as may 
- * be set forth in the express warranty statements accompanying 
- * such products and services. Nothing herein should be construed 
- * as constituting an additional warranty. Open Text shall not be 
- * liable for technical or editorial errors or omissions contained 
- * herein. The information contained herein is subject to change 
+ * The only warranties for products and services of Open Text
+ * and its affiliates and licensors ("Open Text") are as may
+ * be set forth in the express warranty statements accompanying
+ * such products and services. Nothing herein should be construed
+ * as constituting an additional warranty. Open Text shall not be
+ * liable for technical or editorial errors or omissions contained
+ * herein. The information contained herein is subject to change
  * without notice.
- *******************************************************************************/
+ */
 package com.fortify.cli.tool._common.cli.cmd;
 
 import java.io.File;
+import java.io.InputStream;
+import java.io.PrintStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.stream.Stream;
 
+import org.apache.commons.io.IOUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -25,10 +28,14 @@ import org.slf4j.LoggerFactory;
 import com.fortify.cli.common.cli.cmd.AbstractRunnableCommand;
 import com.fortify.cli.common.exception.FcliBugException;
 import com.fortify.cli.common.exception.FcliSimpleException;
+import com.fortify.cli.common.tool.definitions.helper.ToolDefinitionVersionDescriptor;
+import com.fortify.cli.common.tool.definitions.helper.ToolDefinitionsHelper;
+import com.fortify.cli.tool._common.helper.Tool;
 import com.fortify.cli.tool._common.helper.ToolInstallationDescriptor;
-import com.fortify.cli.tool.definitions.helper.ToolDefinitionsHelper;
+import com.fortify.cli.tool._common.helper.ToolInstallationsResolver;
 
 import lombok.Getter;
+import lombok.SneakyThrows;
 import picocli.CommandLine.Option;
 import picocli.CommandLine.Parameters;
 
@@ -54,22 +61,39 @@ public abstract class AbstractToolRunCommand extends AbstractRunnableCommand {
     private String workDir = System.getProperty("user.dir");
     @Parameters(descriptionKey="fcli.tool.run.tool-args")
     @Getter private List<String> toolArgs;
-    
+
     @Override
     public final Integer call() throws Exception {
+        validateWorkingDirectory();
         var descriptor = getToolInstallationDescriptor();
         var baseCommands = new ArrayList<>(getBaseCommands(descriptor));
         while (true) {
             try {
+                LOG.debug("Attempting to execute command: {}", baseCommands.get(0));
                 return call(baseCommands.get(0));
             } catch ( Exception e ) {
                 if ( baseCommands.size()==1) { throw e; } // No more base commands
-                LOG.debug("Command execution failed; trying fallback command");
+                LOG.debug("Command execution failed ({}): {}; trying fallback command",
+                    e.getClass().getSimpleName(), e.getMessage());
                 baseCommands.remove(0);
             }
         }
     }
-    
+
+    private void validateWorkingDirectory() {
+        File workDirFile = new File(workDir);
+        if (!workDirFile.exists()) {
+            throw new FcliSimpleException(String.format(
+                "Working directory does not exist: %s", workDir
+            ));
+        }
+        if (!workDirFile.isDirectory()) {
+            throw new FcliSimpleException(String.format(
+                "Working directory path exists but is not a directory: %s", workDir
+            ));
+        }
+    }
+
     private final Integer call(List<String> baseCmd) throws Exception {
         if ( baseCmd==null ) { throw new FcliBugException("Base command to execute may not be null"); }
         var fullCmd = Stream.of(baseCmd, getToolArgs())
@@ -80,21 +104,71 @@ public abstract class AbstractToolRunCommand extends AbstractRunnableCommand {
         var pb = new ProcessBuilder()
                 .command(fullCmd)
                 .directory(new File(workDir))
-                .inheritIO();
+                // .inheritIO();
+                // Can't use inheritIO as this as it may inherit original stdout/stderr, rather than
+                // those created by OutputHelper.OutputType (for example through FcliCommandExecutor).
+                // Instead, we use pipes and manually copy the output to current System.out/System.err.
+                // This fixes for example https://github.com/fortify/fcli/issues/859.
+                .redirectInput(ProcessBuilder.Redirect.INHERIT)
+                .redirectOutput(ProcessBuilder.Redirect.PIPE)
+                .redirectError(ProcessBuilder.Redirect.PIPE);
         updateProcessBuilder(pb);
         var process = pb.start();
-        process.waitFor();
+        inheritIO(process.getInputStream(), System.out);
+        inheritIO(process.getErrorStream(), System.err);
+        try {
+            process.waitFor();
+        } catch ( InterruptedException ie ) {
+            // Best-effort kill if job cancellation interrupted this thread
+            try { process.destroy(); } catch ( Exception ignore ) {}
+            try { process.destroyForcibly(); } catch ( Exception ignore ) {}
+            Thread.currentThread().interrupt();
+            throw ie; // Propagate so upstream job manager can mark cancelled
+        }
         return process.exitValue();
     }
 
+    private static void inheritIO(final InputStream src, final PrintStream dest) {
+        new Thread(new Runnable() {
+            @SneakyThrows
+            public void run() {
+                IOUtils.copy(src, dest);
+            }
+        }).start();
+    }
+
     private final ToolInstallationDescriptor getToolInstallationDescriptor() {
-        var toolName = getToolName();
-        if ( StringUtils.isBlank(versionToRun) ) { 
-            return checkNotNull(ToolInstallationDescriptor.loadLastModified(toolName), "No tool installations detected");
-        } else {
-            var versionDescriptor = ToolDefinitionsHelper.getToolDefinitionRootDescriptor(toolName).getVersion(versionToRun);
-            return checkNotNull(ToolInstallationDescriptor.load(toolName, versionDescriptor), "No tool installation detected for version "+versionToRun);
+        var tool = getTool();
+        var installations = ToolInstallationsResolver.resolve(tool);
+        var toolName = installations.tool().getToolName();
+        if (StringUtils.isBlank(versionToRun)) {
+            return checkNotNull(
+                    installations.defaultInstallation()
+                            .map(ToolInstallationsResolver.ToolInstallationRecord::installationDescriptor)
+                            .orElse(null),
+                    "No tool installations detected");
         }
+
+        // SCA: allow run without sca.yaml
+        if (!tool.requiresToolDefinitions()
+                && ToolDefinitionsHelper.tryGetToolDefinitionRootDescriptor(toolName).isEmpty()) {
+            var descriptor = installations.findByVersion(versionToRun)
+                    .map(ToolInstallationsResolver.ToolInstallationRecord::installationDescriptor)
+                    .orElseGet(() -> {
+                        ToolDefinitionVersionDescriptor vd = new ToolDefinitionVersionDescriptor();
+                        vd.setVersion(versionToRun);
+                        vd.setStable(true);
+                        vd.setAliases(new String[0]);
+                        return ToolInstallationDescriptor.load(toolName, vd);
+                    });
+            return checkNotNull(descriptor, "No tool installation detected for version " + versionToRun);
+        }
+
+        var versionDescriptor = installations.definition().getVersion(versionToRun);
+        var descriptor = installations.findByVersion(versionDescriptor.getVersion())
+                .map(ToolInstallationsResolver.ToolInstallationRecord::installationDescriptor)
+                .orElseGet(() -> ToolInstallationDescriptor.load(toolName, versionDescriptor));
+        return checkNotNull(descriptor, "No tool installation detected for version " + versionToRun);
     }
 
     private ToolInstallationDescriptor checkNotNull(ToolInstallationDescriptor descriptor, String msg) {
@@ -103,8 +177,8 @@ public abstract class AbstractToolRunCommand extends AbstractRunnableCommand {
         }
         return descriptor;
     }
-    
-    protected abstract String getToolName();
+
+    protected abstract Tool getTool();
     protected List<List<String>> getBaseCommands(ToolInstallationDescriptor descriptor) {
         return List.of(getBaseCommand(descriptor));
     }
@@ -112,5 +186,5 @@ public abstract class AbstractToolRunCommand extends AbstractRunnableCommand {
         return null;
     }
     protected void updateProcessBuilder(ProcessBuilder pb) {};
-    
+
 }

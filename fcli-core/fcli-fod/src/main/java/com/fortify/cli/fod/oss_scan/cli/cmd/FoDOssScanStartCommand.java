@@ -1,5 +1,5 @@
-/*******************************************************************************
- * Copyright 2021, 2023 Open Text.
+/*
+ * Copyright 2021-2026 Open Text.
  *
  * The only warranties for products and services of Open Text
  * and its affiliates and licensors ("Open Text") are as may
@@ -9,12 +9,13 @@
  * liable for technical or editorial errors or omissions contained
  * herein. The information contained herein is subject to change
  * without notice.
- *******************************************************************************/
-
+ */
 package com.fortify.cli.fod.oss_scan.cli.cmd;
 
 import com.fortify.cli.common.cli.mixin.CommonOptionMixins;
 import com.fortify.cli.common.output.cli.mixin.OutputHelperMixins;
+import com.fortify.cli.common.progress.cli.mixin.ProgressWriterFactoryMixin;
+import com.fortify.cli.common.progress.helper.IProgressWriter;
 import com.fortify.cli.fod._common.scan.cli.cmd.AbstractFoDScanStartCommand;
 import com.fortify.cli.fod._common.scan.helper.FoDScanDescriptor;
 import com.fortify.cli.fod._common.scan.helper.oss.FoDScanOssHelper;
@@ -30,10 +31,13 @@ import picocli.CommandLine.Mixin;
 public class FoDOssScanStartCommand extends AbstractFoDScanStartCommand {
     @Getter @Mixin private OutputHelperMixins.Start outputHelper;
     @Mixin private CommonOptionMixins.RequiredFile scanFileMixin;
+    @Mixin private ProgressWriterFactoryMixin progressWriterFactory;
     
     @Override
     protected FoDScanDescriptor startScan(UnirestInstance unirest, FoDReleaseDescriptor releaseDescriptor) {
         FoDScanOssStartRequest startScanRequest = FoDScanOssStartRequest.builder().build();
-        return FoDScanOssHelper.startScanWithDefaults(unirest, releaseDescriptor, startScanRequest, scanFileMixin.getFile());
+        try (IProgressWriter progressWriter = progressWriterFactory.create()) {
+            return FoDScanOssHelper.startScanWithDefaults(unirest, releaseDescriptor, startScanRequest, scanFileMixin.getFile(), progressWriter);
+        }
     }
 }

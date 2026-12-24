@@ -1,15 +1,15 @@
-/*******************************************************************************
- * Copyright 2021, 2022 Open Text.
+/*
+ * Copyright 2021-2026 Open Text.
  *
- * The only warranties for products and services of Open Text 
- * and its affiliates and licensors ("Open Text") are as may 
- * be set forth in the express warranty statements accompanying 
- * such products and services. Nothing herein should be construed 
- * as constituting an additional warranty. Open Text shall not be 
- * liable for technical or editorial errors or omissions contained 
- * herein. The information contained herein is subject to change 
+ * The only warranties for products and services of Open Text
+ * and its affiliates and licensors ("Open Text") are as may
+ * be set forth in the express warranty statements accompanying
+ * such products and services. Nothing herein should be construed
+ * as constituting an additional warranty. Open Text shall not be
+ * liable for technical or editorial errors or omissions contained
+ * herein. The information contained herein is subject to change
  * without notice.
- *******************************************************************************/
+ */
 package com.fortify.cli.tool._common.helper;
 
 import java.io.File;
@@ -28,9 +28,10 @@ import org.slf4j.LoggerFactory;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.formkiq.graalvm.annotations.Reflectable;
+import com.fortify.cli.common.exception.FcliSimpleException;
 import com.fortify.cli.common.json.JsonHelper;
+import com.fortify.cli.common.tool.definitions.helper.ToolDefinitionVersionDescriptor;
 import com.fortify.cli.common.util.FcliDataHelper;
-import com.fortify.cli.tool.definitions.helper.ToolDefinitionVersionDescriptor;
 
 import lombok.AllArgsConstructor;
 import lombok.Data;
@@ -46,10 +47,24 @@ import lombok.NoArgsConstructor;
 @Reflectable @NoArgsConstructor @AllArgsConstructor
 @Data
 public class ToolInstallationDescriptor {
+    public enum JreSource {
+        /** JRE was explicitly specified via --jre option by user */
+        EXPLICIT,
+        /** JRE was auto-detected from environment variable */
+        ENV_VAR,
+        /** JRE was installed automatically via --with-jre */
+        EMBEDDED
+    }
+    
     private static final Logger LOG = LoggerFactory.getLogger(ToolInstallationDescriptor.class);
     private String installDir;
     private String binDir;
     private String globalBinDir;
+    private String jreHome;
+    /** How the JRE was specified (null for backward compatibility with old descriptors) */
+    private JreSource jreSource;
+    /** Environment variable name from which JRE was detected (only set when jreSource==ENV_VAR) */
+    private String jreEnvVar;
     
     public ToolInstallationDescriptor(Path installPath, Path binPath, Path globalBinPath) {
         this.installDir = installPath==null ? null : installPath.toAbsolutePath().normalize().toString();
@@ -84,13 +99,18 @@ public class ToolInstallationDescriptor {
     public static final ToolInstallationDescriptor loadLastModified(String toolName) {
         var installDescriptorsDir = getInstallDescriptorsDirPath(toolName).toFile();
         var descriptorFiles = installDescriptorsDir.listFiles(File::isFile);
-        if ( descriptorFiles!=null ) {
+        if ( descriptorFiles!=null && descriptorFiles.length > 0 ) {
             Optional<File> lastModifiedFile = Arrays.stream(descriptorFiles)
                     .max((f1, f2) -> Long.compare(f1.lastModified(), f2.lastModified()));
-            return lastModifiedFile.map(File::toPath)
+            ToolInstallationDescriptor result = lastModifiedFile
+                    .map(File::toPath)
                     .map(ToolInstallationDescriptor::load)
-                    // The load method may delete stale descriptors, in which case we need to look for the next one
-                    .orElseGet(()->loadLastModified(toolName));
+                    .orElse(null);
+            // The load method may delete stale descriptors, in which case we need to look for the next one
+            if ( result == null && descriptorFiles.length > 1 ) {
+                return loadLastModified(toolName);
+            }
+            return result;
         }
         return null;
     }
@@ -99,6 +119,13 @@ public class ToolInstallationDescriptor {
         delete(getInstallDescriptorPath(toolName, versionDescriptor.getVersion()));
     }
     
+    /**
+     * Save this installation descriptor. CRITICAL: This method writes/updates the descriptor file,
+     * which updates its file system timestamp. The loadLastModified() method uses these timestamps
+     * to determine which tool version should be used by default (e.g., 'fcli tool <name> run' without
+     * --version flag). Always call this method when registering or installing a tool to ensure it
+     * becomes the default version for subsequent commands.
+     */
     public final void save(String toolName, ToolDefinitionVersionDescriptor versionDescriptor) {
         Path installDescriptorPath = getInstallDescriptorPath(toolName, versionDescriptor.getVersion());
         FcliDataHelper.saveFile(installDescriptorPath, this, true);
@@ -125,7 +152,7 @@ public class ToolInstallationDescriptor {
     }
     
     public Path getGlobalBinPath() {
-        return asPath(binDir);
+        return asPath(globalBinDir);
     }
     
     private static final ToolInstallationDescriptor load(Path descriptorPath) {
@@ -146,7 +173,17 @@ public class ToolInstallationDescriptor {
         return StringUtils.isNotBlank(dir) ? Paths.get(dir) : null;
     }
     
+    private static final void validateVersionString(String version) {
+        if (StringUtils.isBlank(version)) {
+            throw new FcliSimpleException("Version string cannot be blank");
+        }
+        if (!version.matches("[A-Za-z0-9._+-]+")) {
+            throw new FcliSimpleException("Invalid version string: " + version + ". Version must contain only alphanumeric characters, dots, hyphens, underscores, or plus signs.");
+        }
+    }
+    
     private static final Path getInstallDescriptorPath(String toolName, String version) {
+        validateVersionString(version);
         return getInstallDescriptorsDirPath(toolName).resolve(version);
     }
 
@@ -155,6 +192,7 @@ public class ToolInstallationDescriptor {
     }
     
     private static final Path getInstallDescriptorToolCopyPath(Path installPath, String toolName, ToolDefinitionVersionDescriptor versionDescriptor) {
+        validateVersionString(versionDescriptor.getVersion());
         return installPath.resolve("install-descriptor").resolve(toolName).resolve(versionDescriptor.getVersion());
     }
 

@@ -1,5 +1,5 @@
-/*******************************************************************************
- * Copyright 2021, 2023 Open Text.
+/*
+ * Copyright 2021-2026 Open Text.
  *
  * The only warranties for products and services of Open Text
  * and its affiliates and licensors ("Open Text") are as may
@@ -9,8 +9,7 @@
  * liable for technical or editorial errors or omissions contained
  * herein. The information contained herein is subject to change
  * without notice.
- *******************************************************************************/
-
+ */
 package com.fortify.cli.fod.release.helper;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
@@ -28,7 +27,7 @@ import lombok.ToString;
 @Getter @ToString @Builder
 @JsonInclude(Include.NON_NULL)
 public class FoDReleaseCreateRequest {
-    private Integer applicationId;
+    private Long applicationId;
     private String releaseName;
     private String releaseDescription;
     @Builder.Default

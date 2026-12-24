@@ -1,15 +1,15 @@
-/*******************************************************************************
- * Copyright 2021, 2023 Open Text.
+/*
+ * Copyright 2021-2026 Open Text.
  *
- * The only warranties for products and services of Open Text 
- * and its affiliates and licensors ("Open Text") are as may 
- * be set forth in the express warranty statements accompanying 
- * such products and services. Nothing herein should be construed 
- * as constituting an additional warranty. Open Text shall not be 
- * liable for technical or editorial errors or omissions contained 
- * herein. The information contained herein is subject to change 
+ * The only warranties for products and services of Open Text
+ * and its affiliates and licensors ("Open Text") are as may
+ * be set forth in the express warranty statements accompanying
+ * such products and services. Nothing herein should be construed
+ * as constituting an additional warranty. Open Text shall not be
+ * liable for technical or editorial errors or omissions contained
+ * herein. The information contained herein is subject to change
  * without notice.
- *******************************************************************************/
+ */
 package com.fortify.cli.ssc.artifact.cli.mixin;
 
 import java.util.Collection;
@@ -23,6 +23,7 @@ import com.fortify.cli.ssc.artifact.helper.SSCArtifactHelper;
 
 import kong.unirest.UnirestInstance;
 import lombok.Getter;
+import picocli.CommandLine;
 import picocli.CommandLine.Parameters;
 
 public class SSCArtifactResolverMixin {
@@ -52,6 +53,12 @@ public class SSCArtifactResolverMixin {
         public String[] getArtifactIds(UnirestInstance unirest) {
             return Stream.of(getArtifactDescriptors(unirest)).map(SSCArtifactDescriptor::getId).toArray(String[]::new);
         }
+    }
+
+    public static class RequiredOption extends AbstractSSCAppVersionArtifactResolverMixin {
+        @CommandLine.Option(names = {"--artifact-id"}, required = true, paramLabel = "artifact-id", descriptionKey = "fcli.ssc.artifact.resolver.id")
+        @Getter private String artifactId;
+
     }
     
     public static class PositionalParameter extends AbstractSSCAppVersionArtifactResolverMixin {

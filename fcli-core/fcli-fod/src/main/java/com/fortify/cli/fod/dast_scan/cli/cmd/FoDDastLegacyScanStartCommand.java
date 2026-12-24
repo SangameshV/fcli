@@ -1,5 +1,5 @@
-/*******************************************************************************
- * Copyright 2021, 2023 Open Text.
+/*
+ * Copyright 2021-2026 Open Text.
  *
  * The only warranties for products and services of Open Text
  * and its affiliates and licensors ("Open Text") are as may
@@ -9,8 +9,7 @@
  * liable for technical or editorial errors or omissions contained
  * herein. The information contained herein is subject to change
  * without notice.
- *******************************************************************************/
-
+ */
 package com.fortify.cli.fod.dast_scan.cli.cmd;
 
 import java.time.LocalDateTime;
@@ -19,8 +18,8 @@ import java.util.Arrays;
 import java.util.Objects;
 import java.util.Optional;
 
-import org.apache.commons.logging.Log;
-import org.apache.commons.logging.LogFactory;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import com.fortify.cli.common.exception.FcliSimpleException;
 import com.fortify.cli.common.output.cli.mixin.OutputHelperMixins;
@@ -50,7 +49,7 @@ import picocli.CommandLine.Option;
 
 @Command(name = FoDOutputHelperMixins.StartLegacy.CMD_NAME, hidden = true)
 public class FoDDastLegacyScanStartCommand extends AbstractFoDScanStartCommand {
-    private static final Log LOG = LogFactory.getLog(FoDDastLegacyScanStartCommand.class);
+    private static final Logger LOG = LoggerFactory.getLogger(FoDDastLegacyScanStartCommand.class);
     DateTimeFormatter dtf = DateTimeFormatter.ofPattern("MM/dd/yyyy HH:mm");
 
     @Getter @Mixin private OutputHelperMixins.Start outputHelper;
@@ -59,7 +58,7 @@ public class FoDDastLegacyScanStartCommand extends AbstractFoDScanStartCommand {
     //private DynamicAssessmentTypes dynamicAssessmentType;
     private String dynamicAssessmentType;
     @Option(names = {"--entitlement-id"})
-    private Integer entitlementId;
+    private Long entitlementId;
     @Option(names = {"--start-date"})
     private String startDate;
     @Option(names = {"--notes"})
@@ -78,7 +77,7 @@ public class FoDDastLegacyScanStartCommand extends AbstractFoDScanStartCommand {
     protected FoDScanDescriptor startScan(UnirestInstance unirest, FoDReleaseDescriptor releaseDescriptor) {
         try ( var progressWriter = progressWriterFactory.create() ) {
             String relId = releaseDescriptor.getReleaseId();
-            Integer entitlementIdToUse = 0;
+            Long entitlementIdToUse = 0L;
             Integer assessmentTypeId = 0;
             Boolean isRemediation = false;
 
@@ -150,7 +149,6 @@ public class FoDDastLegacyScanStartCommand extends AbstractFoDScanStartCommand {
                     .scanTool(FcliBuildProperties.INSTANCE.getFcliProjectName())
                     .scanToolVersion(FcliBuildProperties.INSTANCE.getFcliVersion()).build();
 
-            //System.out.println(startScanRequest);
             return FoDScanDastLegacyHelper.startScan(unirest, releaseDescriptor, startScanRequest);
         }
     }

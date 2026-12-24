@@ -2,7 +2,7 @@
 
 author: Fortify
 usage:
-  header: (PREVIEW) Run CI pipeline
+  header: Run CI pipeline
   description: |
     This action can be used to run a full, standardized CI pipeline that performs the
     following activities:
@@ -16,17 +16,33 @@ usage:
     
     Configuration for this fcli action is done through environment variables; the
     sections below list the environment variables supported by this action.
+    
+    ${#include('/ci-action-bootstrap'+(isAsciiDoc?'.adoc':'.txt'))}
         
     === Fortify on Demand
     
-    ${#include('/ci-envvars-fod.all'+(isAsciiDoc?'.adoc':'.txt'))}
+    ==== Session
+    
+    ${#include('/ci-action-session-fod'+(isAsciiDoc?'.adoc':'.txt'))}
+    
+    ==== CI Integration
+    
+    ${#include('/ci-action-core-fod'+(isAsciiDoc?'.adoc':'.txt'))}
     
     === Fortify Software Security Center
+    
+    ==== Session
+    
+    ${#include('/ci-action-session-ssc'+(isAsciiDoc?'.adoc':'.txt'))}
+    
+    ==== CI Integration
         
-    ${#include('/ci-envvars-ssc.all'+(isAsciiDoc?'.adoc':'.txt'))}
+    ${#include('/ci-action-core-ssc'+(isAsciiDoc?'.adoc':'.txt'))}
     
 config:
   output: immediate
+  mcp: exclude
+  sensitive-files.ephemeral-encrypt: true
   mask.env-vars:
     FOD_URL:
       description: FOD HOST NAME
@@ -79,7 +95,7 @@ steps:
       logoutOpts: -u=SSC_USER -p=SSC_PASSWORD
   # Define some common variables, based on the above
   - var.set:
-      global.sessionName: ci-${#uuid()}
+      sessionName: ci-${#action.runID()}
       loginCmd: fcli ${module} session login
       logoutCmd: fcli ${module} session logout
       moduleUpperCase: ${module.toUpperCase()}
@@ -90,10 +106,10 @@ steps:
   # new, module-specific session.
   - with:
       sessions:
-        - login: ${#fcliCmd(loginEnvPrefix, loginCmd)} --${module}-session ${global.sessionName} ${#optsFromEnv(loginOpts)}
-          logout: ${#fcliCmd(logoutEnvPrefix, logoutCmd)} --${module}-session ${global.sessionName} ${#optsFromEnv(logoutOpts)}
+        - login: ${#fcliCmd(loginEnvPrefix, loginCmd)} "--${module}-session=${sessionName}" ${#optsFromEnv(loginOpts)}
+          logout: ${#fcliCmd(logoutEnvPrefix, logoutCmd)} "--${module}-session=${sessionName}" ${#optsFromEnv(logoutOpts)}
       do:
         - run.fcli: 
-            ci: ${#actionCmd(ciEnvPrefix, module, 'ci')} --${module}-session=${global.sessionName}
+            ci: ${#actionCmd(ciEnvPrefix, module, 'ci')} "--${module}-session=${sessionName}"
       
       

@@ -1,5 +1,5 @@
-/*******************************************************************************
- * Copyright 2021, 2023 Open Text.
+/*
+ * Copyright 2021-2026 Open Text.
  *
  * The only warranties for products and services of Open Text
  * and its affiliates and licensors ("Open Text") are as may
@@ -9,8 +9,7 @@
  * liable for technical or editorial errors or omissions contained
  * herein. The information contained herein is subject to change
  * without notice.
- *******************************************************************************/
-
+ */
 package com.fortify.cli.fod._common.scan.cli.cmd;
 
 import java.io.File;
@@ -58,7 +57,7 @@ public abstract class AbstractFoDScanImportCommand extends AbstractFoDJsonNodeOu
             HttpRequest<?> baseRequest = getBaseRequest(unirest, releaseId)
                     .queryString("importScanSessionId", importScanSessionId)
                     .queryString("fileLength", file.length());
-            FoDFileTransferHelper.uploadChunked(unirest, baseRequest, file);
+            FoDFileTransferHelper.uploadChunked(unirest, baseRequest, file, progressWriter);
             postUpload(unirest, progressWriter, file);
             return releaseDescriptor.asObjectNode()
                     .put("importScanSessionId", importScanSessionId)

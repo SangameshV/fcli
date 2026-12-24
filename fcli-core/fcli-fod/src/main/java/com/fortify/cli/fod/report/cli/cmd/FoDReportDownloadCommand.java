@@ -1,5 +1,5 @@
-/*******************************************************************************
- * Copyright 2021, 2023 Open Text.
+/*
+ * Copyright 2021-2026 Open Text.
  *
  * The only warranties for products and services of Open Text
  * and its affiliates and licensors ("Open Text") are as may
@@ -9,15 +9,18 @@
  * liable for technical or editorial errors or omissions contained
  * herein. The information contained herein is subject to change
  * without notice.
- *******************************************************************************/
+ */
 package com.fortify.cli.fod.report.cli.cmd;
 
-import java.nio.file.StandardCopyOption;
+import java.nio.file.Path;
+import java.time.Duration;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fortify.cli.common.cli.mixin.CommonOptionMixins;
 import com.fortify.cli.common.output.cli.mixin.OutputHelperMixins;
 import com.fortify.cli.common.output.transform.IActionCommandResultSupplier;
+import com.fortify.cli.common.rest.unirest.HttpHeader;
+import com.fortify.cli.common.rest.unirest.RestResponseBodyHelper;
 import com.fortify.cli.fod._common.output.cli.cmd.AbstractFoDJsonNodeOutputCommand;
 import com.fortify.cli.fod._common.rest.FoDUrls;
 import com.fortify.cli.fod.report.cli.mixin.FoDReportResolverMixin;
@@ -44,14 +47,9 @@ public class FoDReportDownloadCommand extends AbstractFoDJsonNodeOutputCommand i
         var file = outputFileMixin.getFile().getAbsolutePath();
         GetRequest request = unirest.get(FoDUrls.REPORT + "/download")
                 .routeParam("reportId", reportResolver.getReportId())
-                .accept("application/octet-stream");
-        int status = 202;
-        while ( status==202 ) {
-            status = request
-                    .asFile(file, StandardCopyOption.REPLACE_EXISTING)
-                    .getStatus();
-            if ( status==202 ) { Thread.sleep(30000L); }
-        }
+                // Use headerReplace to replace rather than add the Accept header (avoid duplicates with defaults)
+                .headerReplace(HttpHeader.ACCEPT, "application/octet-stream");
+        RestResponseBodyHelper.saveToFileWhenReady(request, Path.of(file), null, Duration.ofSeconds(30), Duration.ZERO);
         return reportDescriptor.asObjectNode().put("file", file);
     }
 

@@ -1,13 +1,13 @@
-/**
- * Copyright 2023 Open Text.
+/*
+ * Copyright 2021-2026 Open Text.
  *
- * The only warranties for products and services of Open Text 
- * and its affiliates and licensors ("Open Text") are as may 
- * be set forth in the express warranty statements accompanying 
- * such products and services. Nothing herein should be construed 
- * as constituting an additional warranty. Open Text shall not be 
- * liable for technical or editorial errors or omissions contained 
- * herein. The information contained herein is subject to change 
+ * The only warranties for products and services of Open Text
+ * and its affiliates and licensors ("Open Text") are as may
+ * be set forth in the express warranty statements accompanying
+ * such products and services. Nothing herein should be construed
+ * as constituting an additional warranty. Open Text shall not be
+ * liable for technical or editorial errors or omissions contained
+ * herein. The information contained herein is subject to change
  * without notice.
  */
 package com.fortify.cli;
@@ -20,6 +20,8 @@ import org.junit.jupiter.api.Test;
 
 import com.fortify.cli.common.spel.fn.descriptor.SpelFunctionDescriptorsFactory;
 import com.fortify.cli.common.spel.fn.descriptor.SpelFunctionDescriptorsFactory.SpelFunctionDescriptor;
+import com.fortify.cli.common.spel.fn.descriptor.annotation.SpelFunctionPrefix;
+import com.fortify.cli.common.util.ReflectionHelper;
 
 /**
  *
@@ -30,6 +32,7 @@ public class ActionSpelFunctionsTest {
     public void testDuplicateSpelFunctionNames() {
         Map<String, List<SpelFunctionDescriptor>> byName = SpelFunctionDescriptorsFactory
                 .getActionSpelFunctionsDescriptors().stream()
+                .filter(d -> !hasNonBlankPrefix(d.getClazz()))
                 .collect(Collectors.groupingBy(SpelFunctionDescriptor::getName));
             List<String> duplicateMessages = byName.entrySet().stream()
                 .filter(e -> e.getValue().size() > 1)
@@ -47,5 +50,10 @@ public class ActionSpelFunctionsTest {
                 System.err.println(msg);
                 throw new IllegalStateException(msg);
             }
+    }
+    
+    private boolean hasNonBlankPrefix(Class<?> clazz) {
+        var prefix = ReflectionHelper.getAnnotationValue(clazz, SpelFunctionPrefix.class, SpelFunctionPrefix::value, () -> "");
+        return prefix != null && !prefix.isBlank();
     }
 }

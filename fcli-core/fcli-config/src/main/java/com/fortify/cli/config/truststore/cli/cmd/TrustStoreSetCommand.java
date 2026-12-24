@@ -1,15 +1,15 @@
-/*******************************************************************************
- * Copyright 2021, 2023 Open Text.
+/*
+ * Copyright 2021-2026 Open Text.
  *
- * The only warranties for products and services of Open Text 
- * and its affiliates and licensors ("Open Text") are as may 
- * be set forth in the express warranty statements accompanying 
- * such products and services. Nothing herein should be construed 
- * as constituting an additional warranty. Open Text shall not be 
- * liable for technical or editorial errors or omissions contained 
- * herein. The information contained herein is subject to change 
+ * The only warranties for products and services of Open Text
+ * and its affiliates and licensors ("Open Text") are as may
+ * be set forth in the express warranty statements accompanying
+ * such products and services. Nothing herein should be construed
+ * as constituting an additional warranty. Open Text shall not be
+ * liable for technical or editorial errors or omissions contained
+ * herein. The information contained herein is subject to change
  * without notice.
- *******************************************************************************/
+ */
 package com.fortify.cli.config.truststore.cli.cmd;
 
 import java.nio.file.Files;
@@ -20,6 +20,8 @@ import com.fortify.cli.common.cli.mixin.CommonOptionMixins;
 import com.fortify.cli.common.exception.FcliSimpleException;
 import com.fortify.cli.common.http.ssl.truststore.helper.TrustStoreConfigDescriptor;
 import com.fortify.cli.common.http.ssl.truststore.helper.TrustStoreConfigHelper;
+import com.fortify.cli.common.log.LogSensitivityLevel;
+import com.fortify.cli.common.log.MaskValue;
 import com.fortify.cli.common.output.cli.cmd.AbstractOutputCommand;
 import com.fortify.cli.common.output.cli.cmd.IJsonNodeSupplier;
 import com.fortify.cli.common.output.cli.mixin.OutputHelperMixins;
@@ -38,24 +40,29 @@ public class TrustStoreSetCommand extends AbstractOutputCommand implements IJson
     
     @Mixin CommonOptionMixins.RequiredFile fileMixin;
     
+    @MaskValue(sensitivity = LogSensitivityLevel.high, description = "TRUSTSTORE PASSWORD")
     @Option(names = {"-p", "--password"})
     private String trustStorePassword;
     
     @Option(names = {"-t", "--type"}, defaultValue = "jks")
     private String trustStoreType;
+
+    @Option(names = {"--no-os-truststore"})
+    private boolean noOsTrustStore;
     
     @Override
     public JsonNode getJsonNode() {
-    	Path absolutePath = fileMixin.getFile().toPath().toAbsolutePath();
-    	if ( !Files.exists(absolutePath) ) {
-    		throw new FcliSimpleException("Trust store cannot be found: "+absolutePath);
-    	}
-		String absolutePathString = absolutePath.toString();
-    	TrustStoreConfigDescriptor descriptor = TrustStoreConfigDescriptor.builder()
-    		.path(absolutePathString)
-    		.type(trustStoreType)
-    		.password(trustStorePassword)
-    		.build();
+        Path absolutePath = fileMixin.getFile().toPath().toAbsolutePath();
+        if ( !Files.exists(absolutePath) ) {
+            throw new FcliSimpleException("Trust store cannot be found: "+absolutePath);
+        }
+        String absolutePathString = absolutePath.toString();
+        TrustStoreConfigDescriptor descriptor = TrustStoreConfigDescriptor.builder()
+            .path(absolutePathString)
+            .type(trustStoreType)
+            .password(trustStorePassword)
+            .useOsTrustStore(!noOsTrustStore)
+            .build();
         TrustStoreConfigHelper.setTrustStoreConfig(descriptor);
         return descriptor.asJsonNode();
     }

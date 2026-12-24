@@ -1,28 +1,32 @@
-/*******************************************************************************
- * Copyright 2021, 2023 Open Text.
+/*
+ * Copyright 2021-2026 Open Text.
  *
- * The only warranties for products and services of Open Text 
- * and its affiliates and licensors ("Open Text") are as may 
- * be set forth in the express warranty statements accompanying 
- * such products and services. Nothing herein should be construed 
- * as constituting an additional warranty. Open Text shall not be 
- * liable for technical or editorial errors or omissions contained 
- * herein. The information contained herein is subject to change 
+ * The only warranties for products and services of Open Text
+ * and its affiliates and licensors ("Open Text") are as may
+ * be set forth in the express warranty statements accompanying
+ * such products and services. Nothing herein should be construed
+ * as constituting an additional warranty. Open Text shall not be
+ * liable for technical or editorial errors or omissions contained
+ * herein. The information contained herein is subject to change
  * without notice.
- *******************************************************************************/
+ */
 package com.fortify.cli.ssc.appversion.helper;
+
+import java.util.Collection;
+import java.util.List;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.formkiq.graalvm.annotations.Reflectable;
 import com.fortify.cli.common.exception.FcliSimpleException;
 import com.fortify.cli.common.json.JsonHelper;
-import com.fortify.cli.common.output.transform.fields.RenameFieldsTransformer;
+import com.fortify.cli.common.json.transform.fields.RenameFieldsTransformer;
 import com.fortify.cli.ssc._common.rest.ssc.SSCUrls;
 import com.fortify.cli.ssc.system_state.helper.SSCJobDescriptor;
 import com.fortify.cli.ssc.system_state.helper.SSCJobHelper;
 
 import kong.unirest.GetRequest;
+import kong.unirest.HttpRequest;
 import kong.unirest.UnirestInstance;
 import lombok.AllArgsConstructor;
 import lombok.Data;
@@ -42,14 +46,14 @@ public class SSCAppVersionHelper {
     
     public static final SSCAppVersionDescriptor getOptionalAppVersion(UnirestInstance unirest, String appVersionNameOrId, String delimiter, String... fields) {
         try {
-            int versionId = Integer.parseInt(appVersionNameOrId);
+            long versionId = Long.parseLong(appVersionNameOrId);
             return getOptionalAppVersionFromId(unirest, versionId, fields);
         } catch (NumberFormatException nfe) {
             return getOptionalAppVersionFromAppAndVersionName(unirest, SSCAppAndVersionNameDescriptor.fromCombinedAppAndVersionName(appVersionNameOrId, delimiter), fields);
         }
     }
     
-    public static final SSCAppVersionDescriptor getOptionalAppVersionFromId(UnirestInstance unirest, int versionId, String... fields) {
+    public static final SSCAppVersionDescriptor getOptionalAppVersionFromId(UnirestInstance unirest, long versionId, String... fields) {
         GetRequest request = getBaseRequest(unirest, fields).queryString("q", String.format("id:%d", versionId));
         return getOptionalDescriptor(request);
     }
@@ -89,6 +93,23 @@ public class SSCAppVersionHelper {
                 .asObject(ObjectNode.class)
                 .getBody()
                 .get("data");
+    }
+
+    public static final GetRequest getCustomTagsRequest(UnirestInstance unirest, String versionId) {
+        return unirest.get(SSCUrls.PROJECT_VERSION_CUSTOM_TAGS(versionId)).queryString("limit", "-1");
+    }
+
+    public static final JsonNode getCustomTags(UnirestInstance unirest, SSCAppVersionDescriptor descriptor) {
+        return getCustomTagsRequest(unirest, descriptor.getVersionId())
+                .asObject(ObjectNode.class)
+                .getBody()
+                .get("data");
+    }
+
+    // TODO We may want to use this method for Aviator 25.4 ssc prepare command, but if not, need to remove it
+    public static final HttpRequest<?> updateCustomTags(UnirestInstance unirest, String appVersionId, Collection<String> tagSpecsToAdd, Collection<String> tagSpecsToRemove) {
+        var updater = new SSCAppVersionCustomTagUpdater(unirest);
+        return updater.buildRequest(appVersionId, List.copyOf(tagSpecsToAdd), List.copyOf(tagSpecsToRemove));
     }
     
     public static final SSCJobDescriptor refreshMetrics(UnirestInstance unirest, SSCAppVersionDescriptor descriptor) {

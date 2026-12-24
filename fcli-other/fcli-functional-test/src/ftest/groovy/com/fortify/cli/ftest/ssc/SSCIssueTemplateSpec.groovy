@@ -20,6 +20,7 @@ import com.fortify.cli.ftest._common.spec.FcliSession
 import com.fortify.cli.ftest._common.spec.Prefix
 import com.fortify.cli.ftest._common.spec.TempFile
 import com.fortify.cli.ftest._common.spec.TestResource
+import com.fortify.cli.ftest.ssc._common.SSCCustomTagSupplier
 
 import spock.lang.Shared
 import spock.lang.Stepwise
@@ -30,7 +31,9 @@ class SSCIssueTemplateSpec extends FcliBaseSpec {
     @Shared @TempFile("issueTemplateSpec/download.xml") String downloadedTemplateFile
     private static final String random = System.currentTimeMillis()
     private static final String templateName = "fcli-test-Template"+random
-    
+    private static final String updatedTemplateName = "fcli-test-TemplateUpdated"+random
+    @Shared SSCCustomTagSupplier tagSupplier = new SSCCustomTagSupplier()
+
     def "list"() {
         def args = "ssc issue list-templates"
         when:
@@ -79,13 +82,13 @@ class SSCIssueTemplateSpec extends FcliBaseSpec {
     }
     
     def "update"() {
-        def args = "ssc issue update-template ::template::id -n updatedName -d updatedDescr --set-as-default -o table=id,name,inUse,defaultTemplate,publishVersion,originalFileName,description"
+        def args = "ssc issue update-template ::template::id -n $updatedTemplateName -d updatedDescr --set-as-default -o table=id,name,inUse,defaultTemplate,publishVersion,originalFileName,description"
         when:
             def result = Fcli.run(args)
         then:
             verifyAll(result.stdout) {
                 size()>0
-                it[1].replace(" ", "").contains("updatedNamefalsetrue")
+                it[1].replace(" ", "").contains("${updatedTemplateName}falsetrue")
                 it[1].contains("updatedDescr")
             }
     }
@@ -97,7 +100,7 @@ class SSCIssueTemplateSpec extends FcliBaseSpec {
         then:
             verifyAll(result.stdout) {
                 size()>0
-                it[2].equals("name: updatedName")
+                it[2].equals("name: " + updatedTemplateName)
             }
     }
     
@@ -110,6 +113,46 @@ class SSCIssueTemplateSpec extends FcliBaseSpec {
             verifyAll(result.stdout) {
                 size()>0
                 it.last().contains("DOWNLOADED")
+            }
+    }
+
+    def "customTag_add"() {
+        def args = "ssc issue-template update ::template::id --add-tags=${tagSupplier.tag.get("id")}"
+        when:
+            def result = Fcli.run(args)
+        then:
+            verifyAll(result.stdout) {
+                it.any { it.contains("UPDATED") }
+            }
+    }
+
+    def "customTag_list_contains"() {
+        def args = "ssc custom-tag list --issue-template=::template::id"
+        when:
+            def result = Fcli.run(args)
+        then:
+           verifyAll(result.stdout) {
+                it.any { it.contains(tagSupplier.tag.get("name")) }
+            }
+    }
+
+    def "customTag_remove"() {
+        def args = "ssc issue-template update ::template::id --rm-tags="+tagSupplier.tag["id"]
+        when:
+            def result = Fcli.run(args)
+        then:
+            verifyAll(result.stdout) {
+                it.any { it.contains("UPDATED") }
+            }
+    }
+
+    def "customTag_list_not_contains"() {
+        def args = "ssc custom-tag list --issue-template=::template::id"
+        when:
+            def result = Fcli.run(args)
+        then:
+            verifyAll(result.stdout) {
+                !it.any { it.contains(tagSupplier.tag.get("name")) }
             }
     }
     

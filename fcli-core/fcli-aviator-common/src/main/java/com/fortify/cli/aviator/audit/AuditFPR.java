@@ -1,8 +1,20 @@
+/*
+ * Copyright 2021-2026 Open Text.
+ *
+ * The only warranties for products and services of Open Text
+ * and its affiliates and licensors ("Open Text") are as may
+ * be set forth in the express warranty statements accompanying
+ * such products and services. Nothing herein should be construed
+ * as constituting an additional warranty. Open Text shall not be
+ * liable for technical or editorial errors or omissions contained
+ * herein. The information contained herein is subject to change
+ * without notice.
+ */
 package com.fortify.cli.aviator.audit;
 
 import java.io.File;
-import java.io.IOException;
-import java.nio.file.Path;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -11,102 +23,86 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import com.fortify.cli.aviator._common.config.AviatorConfigManager;
-import com.fortify.cli.aviator._common.exception.AviatorBugException;
 import com.fortify.cli.aviator._common.exception.AviatorSimpleException;
 import com.fortify.cli.aviator._common.exception.AviatorTechnicalException;
-import com.fortify.cli.aviator.config.IAviatorLogger;
+import com.fortify.cli.aviator.audit.model.AuditFprOptions;
 import com.fortify.cli.aviator.audit.model.AuditOutcome;
 import com.fortify.cli.aviator.audit.model.AuditResponse;
 import com.fortify.cli.aviator.audit.model.FPRAuditResult;
-import com.fortify.cli.aviator.fpr.model.AuditIssue;
-import com.fortify.cli.aviator.fpr.processor.AuditProcessor;
-import com.fortify.cli.aviator.fpr.processor.FVDLProcessor;
-import com.fortify.cli.aviator.fpr.model.FPRInfo;
-import com.fortify.cli.aviator.fpr.FPRProcessor;
-import com.fortify.cli.aviator.fpr.model.Vulnerability;
+import com.fortify.cli.aviator.audit.model.ParsedFprData;
+import com.fortify.cli.aviator.audit.processor.AuditProcessor;
 import com.fortify.cli.aviator.config.TagMappingConfig;
-import com.fortify.cli.aviator.util.FPRLoadingUtil;
 import com.fortify.cli.aviator.util.ResourceUtil;
-import com.fortify.cli.aviator.util.ZipUtils;
+import com.fortify.cli.common.fpr.Vulnerability;
+import com.fortify.cli.common.fpr.filter.FilterSelection;
+import com.fortify.cli.common.fpr.filter.FilterSetSelector;
+import com.fortify.cli.common.fpr.filter.FilterTemplate;
+import com.fortify.cli.common.fpr.filter.TagDefinition;
+import com.fortify.cli.common.fpr.model.FPRInfo;
+import com.fortify.cli.common.fpr.processor.StreamingFVDLProcessor;
+import com.fortify.cli.common.fpr.util.FprHandle;
+import com.fortify.cli.common.fpr.utils.ISourceDecoder;
 
 public class AuditFPR {
     private static final Logger LOG = LoggerFactory.getLogger(AuditFPR.class);
 
-    private static class FprSetup {
-        final Path extractedPath;
-        final FVDLProcessor fvdlProcessor;
-        final TagMappingConfig tagMappingConfig;
-        final AuditProcessor auditProcessor;
-
-        FprSetup(Path extractedPath, TagMappingConfig tagMappingConfig, AuditProcessor auditProcessor, FVDLProcessor fvdlProcessor) {
-            this.extractedPath = extractedPath;
-            this.tagMappingConfig = tagMappingConfig;
-            this.auditProcessor = auditProcessor;
-            this.fvdlProcessor = fvdlProcessor;
-        }
-    }
-
-    private static class ParsedFprData {
-        final Map<String, AuditIssue> auditIssueMap;
-        final List<Vulnerability> vulnerabilities;
-        final FPRInfo fprInfo;
-
-        ParsedFprData(Map<String, AuditIssue> auditIssueMap, List<Vulnerability> vulnerabilities, FPRInfo fprInfo) {
-            this.auditIssueMap = auditIssueMap;
-            this.vulnerabilities = vulnerabilities;
-            this.fprInfo = fprInfo;
-        }
-    }
-
-
-    public static FPRAuditResult auditFPR(File fprFile, String token, String url, String appVersion, String SSCApplicationName,String SSCApplicationVersion , IAviatorLogger logger, String tagMappingFilePath)
+    public static FPRAuditResult auditFPR(AuditFprOptions options)
             throws AviatorSimpleException, AviatorTechnicalException {
-        LOG.info("Starting FPR audit process for file: {}", fprFile.getPath());
 
+        LOG.info("Starting FPR audit process for file: {}", options.getFprHandle().getFprPath());
+        options.getFprHandle().validate();
         AviatorConfigManager.getInstance();
 
-        Path extractedTempPath;
-        try {
-            extractedTempPath = ZipUtils.extractZip(fprFile.getPath());
-        } catch (IOException e) {
-            LOG.error("Failed to extract FPR: {}", fprFile.getPath(), e);
-            throw new AviatorTechnicalException("Failed to extract FPR: " + e.getMessage(), e);
-        }
+        // Non-null: AuditFprOptions defaults via @Builder.Default; CLI mixin always supplies a decoder.
+        ISourceDecoder sourceDecoder = options.getSourceDecoder();
 
-        AuditProcessor auditProcessor = new AuditProcessor(extractedTempPath, fprFile.getPath());
-        FVDLProcessor fvdlProcessor = new FVDLProcessor(extractedTempPath);
+        // --- STAGE 1: PARSING ---
+        ParsedFprData parsedData = prepareAndParseFpr(options.getFprHandle(), sourceDecoder);
+        TagMappingConfig tagMappingConfig = loadTagMappingConfig(options.getTagMappingPath());
+        validateSastTags(parsedData.fprInfo.getFilterTemplate(), options.getSscPrimaryTagId(), tagMappingConfig);
+        Map<String, String> issueCategoryLookup = tagMappingConfig.requiresCategoryForSuppressionEvaluation()
+            ? buildIssueCategoryLookup(parsedData.vulnerabilities)
+            : Map.of();
 
-        FprSetup setup = prepareFprAndLoadConfigs(fprFile, tagMappingFilePath, auditProcessor, fvdlProcessor, extractedTempPath);
-        ParsedFprData parsedData = parseFpr(extractedTempPath, fprFile.getPath(), setup.auditProcessor, setup.fvdlProcessor);
-
-
-        Map<String, AuditResponse> auditResponses = new ConcurrentHashMap<>();
-        AuditOutcome auditOutcome = performAviatorAudit(
-                parsedData, setup.auditProcessor, logger, token, appVersion, url, SSCApplicationName, SSCApplicationVersion, auditResponses
+        // --- STAGE 2: FILTER SELECTION (DELEGATED) ---
+        FilterSelection filterSelection = FilterSetSelector.select(
+                parsedData.fprInfo, options.getFilterSetNameOrId(), options.isNoFilterSet(),
+                options.getFolderNames()
         );
 
-        return finalizeFprAudit(auditOutcome, auditResponses, setup.auditProcessor, setup.tagMappingConfig, parsedData.fprInfo, setup.fvdlProcessor);
+        // --- STAGE 3: AUDITING ---
+        Map<String, AuditResponse> auditResponses = new ConcurrentHashMap<>();
+        AuditOutcome auditOutcome = performAviatorAudit(parsedData, auditResponses, filterSelection, options);
+
+        // --- STAGE 4: FINALIZATION ---
+        FPRAuditResult result;
+        try {
+            result = finalizeFprAudit(
+                auditOutcome, auditResponses, parsedData.auditProcessor,
+                tagMappingConfig, issueCategoryLookup, parsedData.fprInfo, parsedData.streamingFVDLProcessor);
+        } catch (RuntimeException e) {
+            if (auditOutcome.getTimeoutMessage() == null) throw e;
+            throw new AviatorTechnicalException(auditOutcome.getTimeoutMessage()
+                + "; failed to write completed SAST audits; no partial FPR uploaded", e);
+        }
+        if (auditOutcome.getTimeoutMessage() != null) {
+            result.setStatus("TIMEOUT");
+            result.setMessage(auditOutcome.getTimeoutMessage() + "; " + result.getIssuesSuccessfullyAudited()
+                + " completed audits preserved; unfinished issues can be retried");
+        }
+        return result;
     }
 
-    private static FprSetup prepareFprAndLoadConfigs(File fprFile, String tagMappingFilePath, AuditProcessor auditProcessor, FVDLProcessor fvdlProcessor, Path extractedPath)
-            throws AviatorTechnicalException, AviatorSimpleException, AviatorBugException {
-
+    private static ParsedFprData prepareAndParseFpr(FprHandle fprHandle, ISourceDecoder sourceDecoder) {
         try {
-            if (!FPRLoadingUtil.isValidFpr(fprFile.getPath())) {
-                LOG.error("Invalid FPR file: {}", fprFile);
-                throw new AviatorSimpleException("Invalid FPR file format.");
-            }
-            if (!FPRLoadingUtil.hasSource(fprFile)) {
-                LOG.error("FPR file does not contain source code: {}", fprFile);
-                throw new AviatorSimpleException("FPR file does not contain source code.");
-            }
-        } catch (IOException e) {
-            LOG.error("I/O error checking FPR source presence: {}", fprFile.getPath(), e);
-            throw new AviatorTechnicalException("I/O error checking FPR source presence.", e);
+            return AviatorSastFprParser.parse(fprHandle, sourceDecoder);
+        } catch (Exception e) {
+            LOG.error("A critical error occurred during FPR processing.", e);
+            throw new AviatorTechnicalException("Failed to process FPR contents.", e);
         }
-        LOG.info("FPR validation successful");
+    }
 
-
+    private static TagMappingConfig loadTagMappingConfig(String tagMappingFilePath) {
         TagMappingConfig tagMappingConfig;
         if (tagMappingFilePath != null && !tagMappingFilePath.trim().isEmpty()) {
             LOG.info("Loading user-provided tag mapping from: {}", tagMappingFilePath);
@@ -116,72 +112,169 @@ public class AuditFPR {
             tagMappingConfig = AviatorConfigManager.getInstance().getDefaultTagMappingConfig();
         }
 
-        return new FprSetup(extractedPath, tagMappingConfig, auditProcessor, fvdlProcessor);
+        return tagMappingConfig.resolveForSast();
     }
 
-    private static ParsedFprData parseFpr(Path extractedPath, String originalFprPath, AuditProcessor auditProcessor, FVDLProcessor fvdlProcessor)
-            throws AviatorTechnicalException {
-        Map<String, AuditIssue> auditIssueMap = auditProcessor.processAuditXML();
-        FPRProcessor fprProcessor = new FPRProcessor(originalFprPath, extractedPath, auditIssueMap, auditProcessor, fvdlProcessor);
-        List<Vulnerability> vulnerabilities = fprProcessor.process(fvdlProcessor);
-        FPRInfo fprInfo = fprProcessor.getFprInfo();
-        return new ParsedFprData(auditIssueMap, vulnerabilities, fprInfo);
+    static void validateSastTags(FilterTemplate template, String sscPrimaryTagId, TagMappingConfig mapping) {
+        String fprPrimaryTagId = template == null ? null : template.getPrimaryTagId();
+        if (sscPrimaryTagId != null && (fprPrimaryTagId == null || !sscPrimaryTagId.equalsIgnoreCase(fprPrimaryTagId))) {
+            throw new AviatorSimpleException("SSC and FPR primary-tag metadata is missing, ambiguous or mismatched; "
+                    + "no audit results written. Download a current FPR after confirming the application's primary tag in SSC");
+        }
+        List<TagDefinition> targets = template == null || template.getTagDefinitions() == null ? List.of()
+                : template.getTagDefinitions().stream()
+                        .filter(tag -> mapping.getTag_id() != null && mapping.getTag_id().equalsIgnoreCase(tag.getId())).toList();
+        if (targets.size() != 1) {
+            throw new AviatorSimpleException("Output mapping tag '" + mapping.getTag_id()
+                    + "' is missing or ambiguous in the FPR; specify a valid --tag-mapping");
+        }
+        TagDefinition target = targets.get(0);
+        if (!"LIST".equalsIgnoreCase(target.getValueType()) && !"TEXT".equalsIgnoreCase(target.getValueType())) {
+            throw new AviatorSimpleException("FPR output tag '" + mapping.getTag_id()
+                    + "' has an unavailable or unsupported value type; output mapping cannot be validated");
+        }
+        if ("LIST".equalsIgnoreCase(target.getValueType())
+                && (target.getValues() == null || !target.getTagValuesAsString().containsAll(mapping.getMappedValues()))) {
+            throw new AviatorSimpleException("Output mapping values are not defined for FPR tag '" + mapping.getTag_id()
+                    + "'; specify a valid --tag-mapping. Results will not be redirected to the primary tag");
+        }
     }
 
-    private static AuditOutcome performAviatorAudit(
-            ParsedFprData parsedData, AuditProcessor auditProcessor, IAviatorLogger logger,
-            String token, String appVersion, String url, String SSCApplicationName, String SSCApplicationVersion ,
-            Map<String, AuditResponse> auditResponsesToFill)
-            throws AviatorSimpleException, AviatorTechnicalException {
+    private static Map<String, String> buildIssueCategoryLookup(List<Vulnerability> vulnerabilities) {
+        Map<String, String> issueCategoryLookup = new HashMap<>();
+        for (Vulnerability vulnerability : vulnerabilities) {
+            String instanceId = vulnerability.getInstanceID();
+            if (instanceId != null && !instanceId.isBlank()) {
+                issueCategoryLookup.putIfAbsent(instanceId, vulnerability.getCategory());
+            }
+        }
+        return issueCategoryLookup;
+    }
 
-        IssueAuditor issueAuditor = new IssueAuditor(
-                parsedData.vulnerabilities,
-                auditProcessor,
-                parsedData.auditIssueMap,
-                parsedData.fprInfo,
-                SSCApplicationName,
-                SSCApplicationVersion,
-                logger
-        );
-        AuditOutcome outcome = issueAuditor.performAudit(
-                auditResponsesToFill, token, appVersion, parsedData.fprInfo.getBuildId(), url
-        );
-        LOG.info("Completed Aviator audit, received {} responses", auditResponsesToFill.size());
-        return outcome;
+    private static AuditOutcome performAviatorAudit(ParsedFprData parsedData, Map<String, AuditResponse> auditResponsesToFill,
+            FilterSelection filterSelection, AuditFprOptions options) {
+        SourceLanguageResolver sourceLanguageResolver =
+            new SourceLanguageResolver(parsedData.streamingFVDLProcessor.getFvdlMetadata());
+        parsedData.streamingFVDLProcessor.getFvdlMetadata().clearSourceFileTypeIndexes();
+
+        IssueAuditor issueAuditor = IssueAuditor.builder()
+                .vulnerabilities(parsedData.vulnerabilities)
+                .auditProcessor(parsedData.auditProcessor)
+                .auditIssueMap(parsedData.auditIssueMap)
+                .fprInfo(parsedData.fprInfo)
+                .filterSelection(filterSelection)
+                .sourceLanguageResolver(sourceLanguageResolver)
+                .fvdlMetadata(parsedData.streamingFVDLProcessor.getFvdlMetadata())
+                .options(options)
+                .build();
+        return issueAuditor.performAudit(auditResponsesToFill);
     }
 
     private static FPRAuditResult finalizeFprAudit(
             AuditOutcome auditOutcome, Map<String, AuditResponse> auditResponses,
             AuditProcessor auditProcessor, TagMappingConfig tagMappingConfig,
-            FPRInfo fprInfo, FVDLProcessor fvdlProcessor)
-            throws AviatorTechnicalException {
+            Map<String, String> issueCategoryLookup, FPRInfo fprInfo, StreamingFVDLProcessor streamingFVDLProcessor) {
 
         int totalIssuesToAudit = auditOutcome.getTotalIssuesToAudit();
+        int issuesSubmitted = getSubmittedAuditCount(auditResponses);
         if (auditResponses.isEmpty()) {
             if (totalIssuesToAudit == 0) {
                 LOG.info("No issues were audited, skipping update and upload");
-                return new FPRAuditResult(null, "SKIPPED", "No issues to audit", 0, totalIssuesToAudit);
+            return new FPRAuditResult(null, "SKIPPED", "No issues to audit", 0, totalIssuesToAudit,
+                issuesSubmitted, 0, Map.of(), 0, Map.of());
             } else {
                 LOG.error("No audit responses received for {} issues", totalIssuesToAudit);
-                return new FPRAuditResult(null, "FAILED", "No audit responses received", 0, totalIssuesToAudit);
+            return new FPRAuditResult(null, "FAILED", "No audit responses received from server", 0, totalIssuesToAudit,
+                issuesSubmitted, 0, Map.of(), 0, Map.of());
             }
         }
 
         long issuesSuccessfullyAudited = auditResponses.values().stream()
-                .filter(response -> "SUCCESS".equals(response.getStatus()))
+                .filter(response -> "SUCCESS".equalsIgnoreCase(response.getStatus()))
                 .count();
+        Map<String, Integer> skippedByReason = getSkippedAuditReasons(auditResponses, totalIssuesToAudit);
+        int issuesSkipped = skippedByReason.values().stream().mapToInt(Integer::intValue).sum();
 
         String status;
-        if (issuesSuccessfullyAudited == totalIssuesToAudit) {
-            status = "AUDITED";
-        } else if (issuesSuccessfullyAudited > 0) {
-            status = "PARTIALLY_AUDITED";
-        } else {
-            status = "FAILED";
+        String message = null;
+
+        status = determineAuditStatus(issuesSuccessfullyAudited, issuesSkipped, totalIssuesToAudit, auditResponses.size());
+        if ("SKIPPED".equals(status)) {
+            message = String.format("All %d issues were skipped", totalIssuesToAudit);
+        } else if ("FAILED".equals(status)) {
+            String commonFailureReason = auditResponses.values().stream()
+                    .filter(response -> !"SKIPPED".equalsIgnoreCase(response.getStatus()))
+                    .map(AuditResponse::getStatusMessage)
+                    .filter(msg -> msg != null && !msg.isBlank())
+                    .findFirst()
+                    .orElse("see logs for details");
+
+            if (commonFailureReason.startsWith("Client-side pre-processing error: ")) {
+                commonFailureReason = commonFailureReason.substring("Client-side pre-processing error: ".length());
+            }
+            message = String.format("No issues were audited (%d skipped; failure details: %s)",
+                    issuesSkipped, commonFailureReason);
         }
 
-        File updatedFile = auditProcessor.updateAndSaveAuditAndRemediationsXml(auditResponses, tagMappingConfig, fprInfo, fvdlProcessor);
+        File updatedFile = null;
+        if (issuesSuccessfullyAudited > 0) {
+            updatedFile = auditProcessor.updateAndSaveAuditAndRemediationsXml(
+                    auditResponses, tagMappingConfig, issueCategoryLookup, fprInfo,
+                    streamingFVDLProcessor.getFvdlMetadata());
+        }
+        AuditProcessor.RemediationGenerationMetric remediationGenerationMetric = auditProcessor.getLastRemediationGenerationMetric();
+
+        if (!skippedByReason.isEmpty()) {
+            LOG.info("Skipped audit issues by reason: {}", skippedByReason);
+        }
+        if (!remediationGenerationMetric.skippedByReason().isEmpty()) {
+            LOG.info("Skipped audit remediation generation by reason: {}", remediationGenerationMetric.skippedByReason());
+        }
+
         LOG.info("FPR audit process completed with status: {}", status);
-        return new FPRAuditResult(updatedFile, status, null, (int) issuesSuccessfullyAudited, totalIssuesToAudit);
+        return new FPRAuditResult(updatedFile, status, message, (int) issuesSuccessfullyAudited, totalIssuesToAudit,
+            issuesSubmitted, issuesSkipped, skippedByReason, remediationGenerationMetric.skippedRemediations(),
+                remediationGenerationMetric.skippedByReason());
+    }
+
+    static int getSubmittedAuditCount(Map<String, AuditResponse> auditResponses) {
+        return (int) auditResponses.values().stream()
+                .filter(AuditResponse::isSubmittedToAviator)
+                .count();
+    }
+
+    static String determineAuditStatus(long issuesSuccessfullyAudited, int issuesSkipped,
+                                       int totalIssuesToAudit, int responseCount) {
+        if (issuesSuccessfullyAudited == totalIssuesToAudit) {
+            return "AUDITED";
+        }
+        if (issuesSuccessfullyAudited > 0) {
+            return "PARTIALLY_AUDITED";
+        }
+        if (issuesSkipped == totalIssuesToAudit && responseCount == totalIssuesToAudit) {
+            return "SKIPPED";
+        }
+        return "FAILED";
+    }
+
+    static Map<String, Integer> getSkippedAuditReasons(Map<String, AuditResponse> auditResponses, int totalIssuesToAudit) {
+        Map<String, Integer> skippedByReason = new LinkedHashMap<>();
+        auditResponses.values().stream()
+                .filter(response -> "SKIPPED".equalsIgnoreCase(response.getStatus()))
+                .map(AuditFPR::getSkippedAuditReason)
+                .forEach(reason -> recordSkipped(skippedByReason, reason));
+        int missingResponses = Math.max(0, totalIssuesToAudit - auditResponses.size());
+        if (missingResponses > 0) {
+            skippedByReason.merge("No audit response received", missingResponses, Integer::sum);
+        }
+        return skippedByReason;
+    }
+
+    private static String getSkippedAuditReason(AuditResponse response) {
+        return response.getAuditSkipReason().getDisplayMessage();
+    }
+
+    private static void recordSkipped(Map<String, Integer> skippedByReason, String reason) {
+        skippedByReason.merge(reason, 1, Integer::sum);
     }
 }

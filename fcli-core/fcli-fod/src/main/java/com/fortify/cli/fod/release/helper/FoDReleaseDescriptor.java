@@ -1,16 +1,15 @@
-/*******************************************************************************
- * Copyright 2021, 2023 Open Text.
+/*
+ * Copyright 2021-2026 Open Text.
  *
- * The only warranties for products and services of Open Text 
- * and its affiliates and licensors ("Open Text") are as may 
- * be set forth in the express warranty statements accompanying 
- * such products and services. Nothing herein should be construed 
- * as constituting an additional warranty. Open Text shall not be 
- * liable for technical or editorial errors or omissions contained 
- * herein. The information contained herein is subject to change 
+ * The only warranties for products and services of Open Text
+ * and its affiliates and licensors ("Open Text") are as may
+ * be set forth in the express warranty statements accompanying
+ * such products and services. Nothing herein should be construed
+ * as constituting an additional warranty. Open Text shall not be
+ * liable for technical or editorial errors or omissions contained
+ * herein. The information contained herein is subject to change
  * without notice.
- *******************************************************************************/
-
+ */
 package com.fortify.cli.fod.release.helper;
 
 import java.time.LocalDateTime;
@@ -23,7 +22,7 @@ import org.apache.commons.lang3.StringUtils;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.formkiq.graalvm.annotations.Reflectable;
 import com.fortify.cli.common.json.JsonNodeHolder;
-import com.fortify.cli.fod.app.attr.helper.FoDAttributeDescriptor;
+import com.fortify.cli.fod.attribute.helper.FoDAttributeValueDescriptor;
 
 import lombok.Data;
 import lombok.EqualsAndHashCode;
@@ -49,17 +48,17 @@ public class FoDReleaseDescriptor extends JsonNodeHolder {
     private Boolean isPassed;
     private String passFailReasonType;
     private String sdlcStatusType;
-    private Integer ownerId;
-    private Integer currentStaticScanId;
-    private Integer currentDynamicScanId;
-    private Integer currentMobileScanId;
+    private Long ownerId;
+    private Long currentStaticScanId;
+    private Long currentDynamicScanId;
+    private Long currentMobileScanId;
     private String staticAnalysisStatusType;
     private String dynamicAnalysisStatusType;
     private String mobileAnalysisStatusType;
     private LocalDateTime staticScanDate;
     private LocalDateTime dynamicScanDate;
     private LocalDateTime mobileScanDate;
-    private ArrayList<FoDAttributeDescriptor> attributes;
+    private ArrayList<FoDAttributeValueDescriptor> attributes;
 
     @JsonIgnore public String getQualifiedName() {
         return StringUtils.isBlank(microserviceName)
@@ -73,9 +72,9 @@ public class FoDReleaseDescriptor extends JsonNodeHolder {
         return applicationName+delimiter+msQualifierPrefix;
     }
 
-    public Map<Integer, String> attributesAsMap() {
-        Map<Integer, String> attrMap = new HashMap<>();
-        for (FoDAttributeDescriptor attr : attributes) {
+    public Map<Long, String> attributesAsMap() {
+        Map<Long, String> attrMap = new HashMap<>();
+        for (FoDAttributeValueDescriptor attr : attributes) {
             attrMap.put(attr.getId(), attr.getValue());
         }
         return  attrMap;

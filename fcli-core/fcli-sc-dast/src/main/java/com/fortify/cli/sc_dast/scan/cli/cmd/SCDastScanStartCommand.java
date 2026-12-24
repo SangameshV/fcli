@@ -1,15 +1,15 @@
-/*******************************************************************************
- * Copyright 2021, 2023 Open Text.
+/*
+ * Copyright 2021-2026 Open Text.
  *
- * The only warranties for products and services of Open Text 
- * and its affiliates and licensors ("Open Text") are as may 
- * be set forth in the express warranty statements accompanying 
- * such products and services. Nothing herein should be construed 
- * as constituting an additional warranty. Open Text shall not be 
- * liable for technical or editorial errors or omissions contained 
- * herein. The information contained herein is subject to change 
+ * The only warranties for products and services of Open Text
+ * and its affiliates and licensors ("Open Text") are as may
+ * be set forth in the express warranty statements accompanying
+ * such products and services. Nothing herein should be construed
+ * as constituting an additional warranty. Open Text shall not be
+ * liable for technical or editorial errors or omissions contained
+ * herein. The information contained herein is subject to change
  * without notice.
- *******************************************************************************/
+ */
 package com.fortify.cli.sc_dast.scan.cli.cmd;
 
 import java.io.File;
@@ -22,6 +22,7 @@ import com.fortify.cli.common.exception.FcliSimpleException;
 import com.fortify.cli.common.output.cli.cmd.IJsonNodeSupplier;
 import com.fortify.cli.common.output.cli.mixin.OutputHelperMixins;
 import com.fortify.cli.common.output.transform.IActionCommandResultSupplier;
+import com.fortify.cli.common.rest.unirest.HttpHeader;
 import com.fortify.cli.sc_dast._common.output.cli.cmd.AbstractSCDastOutputCommand;
 import com.fortify.cli.sc_dast.scan.helper.SCDastScanHelper;
 import com.fortify.cli.sc_dast.scan_policy.cli.mixin.SCDastScanPolicyResolverMixin;
@@ -54,8 +55,9 @@ public final class SCDastScanStartCommand extends AbstractSCDastOutputCommand im
     public JsonNode getJsonNode() {
         var unirest = getUnirestInstance();
         String scanId = unirest.post("/api/v2/scans/start-scan-cicd")
-            .accept("application/json")
-            .header("Content-Type", "application/json")
+            // Use headerReplace to replace rather than add headers (avoid duplicates with defaults)
+            .headerReplace(HttpHeader.ACCEPT, "application/json")
+            .headerReplace(HttpHeader.CONTENT_TYPE, "application/json")
             .body(getBody(unirest))
             .asObject(JsonNode.class)
             .getBody().get("id").asText();

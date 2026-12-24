@@ -1,15 +1,15 @@
-/*******************************************************************************
- * Copyright 2021, 2023 Open Text.
+/*
+ * Copyright 2021-2026 Open Text.
  *
- * The only warranties for products and services of Open Text 
- * and its affiliates and licensors ("Open Text") are as may 
- * be set forth in the express warranty statements accompanying 
- * such products and services. Nothing herein should be construed 
- * as constituting an additional warranty. Open Text shall not be 
- * liable for technical or editorial errors or omissions contained 
- * herein. The information contained herein is subject to change 
+ * The only warranties for products and services of Open Text
+ * and its affiliates and licensors ("Open Text") are as may
+ * be set forth in the express warranty statements accompanying
+ * such products and services. Nothing herein should be construed
+ * as constituting an additional warranty. Open Text shall not be
+ * liable for technical or editorial errors or omissions contained
+ * herein. The information contained herein is subject to change
  * without notice.
- *******************************************************************************/
+ */
 package com.fortify.cli.ssc.report.cli.cmd;
 
 import java.io.File;
@@ -20,8 +20,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
 import com.formkiq.graalvm.annotations.Reflectable;
 import com.fortify.cli.common.cli.util.CommandGroup;
+import com.fortify.cli.common.mcp.MCPExclude;
 import com.fortify.cli.common.output.cli.mixin.OutputHelperMixins;
 import com.fortify.cli.common.output.transform.IActionCommandResultSupplier;
+import com.fortify.cli.common.progress.cli.mixin.ProgressWriterFactoryMixin;
+import com.fortify.cli.common.progress.helper.IProgressWriter;
 import com.fortify.cli.ssc._common.output.cli.cmd.AbstractSSCBaseRequestOutputCommand;
 import com.fortify.cli.ssc._common.rest.ssc.SSCUrls;
 import com.fortify.cli.ssc._common.rest.ssc.transfer.SSCFileTransferHelper;
@@ -40,6 +43,7 @@ import picocli.CommandLine.Command;
 import picocli.CommandLine.Mixin;
 import picocli.CommandLine.Option;
 
+@MCPExclude
 @Command(name = OutputHelperMixins.CreateTemplate.CMD_NAME) @CommandGroup("template")
 public class SSCReportTemplateCreateCommand extends AbstractSSCBaseRequestOutputCommand implements IActionCommandResultSupplier {
     @Getter @Mixin private OutputHelperMixins.CreateTemplate outputHelper;
@@ -48,7 +52,8 @@ public class SSCReportTemplateCreateCommand extends AbstractSSCBaseRequestOutput
 
     @Option(names = {"-c", "--config"}, defaultValue = "./ReportTemplateConfig.yml")
     private File answerFile;
-    
+    @Mixin private ProgressWriterFactoryMixin progressWriterFactory;
+
     @Override @SneakyThrows
     public HttpRequest<?> getBaseRequest(UnirestInstance unirest) {
         var createRequest = getCreateRequest();
@@ -78,14 +83,17 @@ public class SSCReportTemplateCreateCommand extends AbstractSSCBaseRequestOutput
     }
     
     private final String uploadTemplateFile(UnirestInstance unirest) {
-        ObjectNode uploadResponse = SSCFileTransferHelper.upload(
+        try (IProgressWriter progressWriter = progressWriterFactory.create()) {
+            ObjectNode uploadResponse = SSCFileTransferHelper.htmlUpload(
                 unirest,
                 SSCUrls.UPLOAD_REPORT_DEFINITION_TEMPLATE,
                 templatePath,
                 ISSCAddUploadTokenFunction.ROUTEPARAM_UPLOADTOKEN,
-                ObjectNode.class
-        );
-        return uploadResponse.get("entityId").asText();
+                ObjectNode.class,
+                progressWriter
+            );
+            return uploadResponse.get("entityId").asText();
+        }
     }
     
     @Reflectable @NoArgsConstructor

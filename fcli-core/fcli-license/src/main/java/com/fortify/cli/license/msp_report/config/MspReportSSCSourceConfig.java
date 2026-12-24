@@ -1,21 +1,24 @@
-/*******************************************************************************
- * Copyright 2021, 2023 Open Text.
+/*
+ * Copyright 2021-2026 Open Text.
  *
- * The only warranties for products and services of Open Text 
- * and its affiliates and licensors ("Open Text") are as may 
- * be set forth in the express warranty statements accompanying 
- * such products and services. Nothing herein should be construed 
- * as constituting an additional warranty. Open Text shall not be 
- * liable for technical or editorial errors or omissions contained 
- * herein. The information contained herein is subject to change 
+ * The only warranties for products and services of Open Text
+ * and its affiliates and licensors ("Open Text") are as may
+ * be set forth in the express warranty statements accompanying
+ * such products and services. Nothing herein should be construed
+ * as constituting an additional warranty. Open Text shall not be
+ * liable for technical or editorial errors or omissions contained
+ * herein. The information contained herein is subject to change
  * without notice.
- *******************************************************************************/
+ */
 package com.fortify.cli.license.msp_report.config;
+
+import java.util.ArrayList;
+import java.util.List;
 
 import com.formkiq.graalvm.annotations.Reflectable;
 import com.fortify.cli.common.report.generator.IReportResultsGenerator;
 import com.fortify.cli.common.rest.unirest.config.IUrlConfig;
-import com.fortify.cli.license.msp_report.collector.MspReportResultsCollector;
+import com.fortify.cli.license.msp_report.collector.MspReportContext;
 import com.fortify.cli.license.msp_report.generator.ssc.MspReportSSCResultsGenerator;
 
 import kong.unirest.Config;
@@ -34,6 +37,7 @@ import lombok.NoArgsConstructor;
 public class MspReportSSCSourceConfig implements IMspReportSourceConfig, IUrlConfig {
     private String baseUrl;
     private String tokenExpression;
+    private List<String> headers = new ArrayList<>();
     private int connectTimeoutInMillis = Config.DEFAULT_CONNECT_TIMEOUT;
     private int socketTimeoutInMillis = Config.DEFAULT_SOCKET_TIMEOUT;
     private Boolean insecureModeEnabled;
@@ -48,7 +52,7 @@ public class MspReportSSCSourceConfig implements IMspReportSourceConfig, IUrlCon
     }
     
     @Override
-    public IReportResultsGenerator generator(MspReportResultsCollector resultsCollector) {
-        return new MspReportSSCResultsGenerator(this, resultsCollector);
+    public IReportResultsGenerator generator(MspReportContext reportContext) {
+        return new MspReportSSCResultsGenerator(this, reportContext);
     }
 }

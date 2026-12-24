@@ -1,15 +1,15 @@
-/*******************************************************************************
- * Copyright 2021, 2023 Open Text.
+/*
+ * Copyright 2021-2026 Open Text.
  *
- * The only warranties for products and services of Open Text 
- * and its affiliates and licensors ("Open Text") are as may 
- * be set forth in the express warranty statements accompanying 
- * such products and services. Nothing herein should be construed 
- * as constituting an additional warranty. Open Text shall not be 
- * liable for technical or editorial errors or omissions contained 
- * herein. The information contained herein is subject to change 
+ * The only warranties for products and services of Open Text
+ * and its affiliates and licensors ("Open Text") are as may
+ * be set forth in the express warranty statements accompanying
+ * such products and services. Nothing herein should be construed
+ * as constituting an additional warranty. Open Text shall not be
+ * liable for technical or editorial errors or omissions contained
+ * herein. The information contained herein is subject to change
  * without notice.
- *******************************************************************************/
+ */
 package com.fortify.cli.license.ncd_report.config;
 
 import java.util.List;
@@ -34,9 +34,12 @@ public class NcdReportSourcesConfig {
     private Optional<Boolean> includeForks = Optional.empty();
     private Optional<NcdReportGitHubSourceConfig[]> github = Optional.empty();
     private Optional<NcdReportGitLabSourceConfig[]> gitlab = Optional.empty();
+    private Optional<NcdReportAdoSourceConfig[]> ado = Optional.empty();
+    private Optional<NcdReportBitbucketSourceConfig[]> bitbucket = Optional.empty();
+    private Optional<NcdReportMockSourceConfig[]> mock = Optional.empty();
     
     public final List<INcdReportSourceConfig> getSourceConfigs() {
-        return Stream.of(github, gitlab)
+        return Stream.of(ado, bitbucket, github, gitlab, mock)
                 .filter(Optional::isPresent)
                 .map(Optional::get)
                 .map(INcdReportSourceConfig[].class::cast)
